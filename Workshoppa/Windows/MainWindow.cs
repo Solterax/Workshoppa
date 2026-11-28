@@ -569,6 +569,18 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
                     _chatGui.Print("No remaining workshop materials to export.");
             }
 
+            if (ImGui.MenuItem("Export AutoShoppingTool Plan"))
+            {
+                var materials = GetMaterialList().Where(item => item.TotalQuantity > 0).ToList();
+                if (materials.Count > 0)
+                {
+                    ImGui.SetClipboardText(ShoppingPlanExport.Serialize(materials, _recipeTree.GetNpcPurchasePrice));
+                    _chatGui.Print("Copied AutoShoppingTool plan to clipboard.");
+                }
+                else
+                    _chatGui.Print("No remaining workshop materials to export.");
+            }
+
             ImGui.EndDisabled();
 
             ImGui.BeginDisabled(_configuration.ItemQueue.Count == 0);

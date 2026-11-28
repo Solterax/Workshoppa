@@ -11,6 +11,7 @@ internal sealed class RecipeTree
     private readonly IDataManager _dataManager;
     private readonly IPluginLog _pluginLog;
     private readonly IReadOnlyList<uint> _shopItemsOnly;
+    private readonly HashSet<uint> _gilShopItems;
 
     public RecipeTree(IDataManager dataManager, IPluginLog pluginLog)
     {
@@ -31,15 +32,23 @@ internal sealed class RecipeTree
             262211, // Z'ranmaia, upper decks
         };
 
-        _shopItemsOnly = _dataManager.GetSubrowExcelSheet<GilShopItem>()
+        var gilShopRows = _dataManager.GetSubrowExcelSheet<GilShopItem>()
             .Flatten()
+            .Where(x => x.Item.RowId > 0)
+            .ToList();
+        _gilShopItems = gilShopRows.Select(x => x.Item.RowId).ToHashSet();
+        _shopItemsOnly = gilShopRows
             .Where(x => shopVendorIds.Contains(x.RowId))
             .Select(x => x.Item.RowId)
-            .Where(x => x > 0)
             .Distinct()
             .ToList()
             .AsReadOnly();
     }
+
+    public uint GetNpcPurchasePrice(uint itemId) =>
+        _gilShopItems.Contains(itemId) && _dataManager.GetExcelSheet<Item>().TryGetRow(itemId, out var item)
+            ? item.PriceMid
+            : 0;
 
     public IReadOnlyList<Ingredient> ResolveRecipes(IReadOnlyList<Ingredient> materials)
     {
