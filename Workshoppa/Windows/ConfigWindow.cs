@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Numerics;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface.Windowing;
@@ -13,9 +14,11 @@ internal sealed class ConfigWindow : LWindow, IPersistableWindowConfig
     private readonly Configuration _configuration;
     private readonly QueueCompletionNotification _queueNotification;
     private readonly Func<bool> _isCrafting;
+    private readonly Func<RetainerPreferences?> _retainerPreferences;
 
     public ConfigWindow(IDalamudPluginInterface pluginInterface, Configuration configuration,
-        QueueCompletionNotification queueNotification, Func<bool> isCrafting)
+        QueueCompletionNotification queueNotification, Func<bool> isCrafting,
+        Func<RetainerPreferences?> retainerPreferences)
         : base("Workshoppa - Configuration###WorkshoppaConfigWindow")
 
     {
@@ -23,6 +26,7 @@ internal sealed class ConfigWindow : LWindow, IPersistableWindowConfig
         _configuration = configuration;
         _queueNotification = queueNotification;
         _isCrafting = isCrafting;
+        _retainerPreferences = retainerPreferences;
 
         Position = new Vector2(100, 100);
         PositionCondition = ImGuiCond.FirstUseEver;
@@ -94,21 +98,89 @@ internal sealed class ConfigWindow : LWindow, IPersistableWindowConfig
                 _configuration.AutomaticBatchSize = Math.Clamp(batchSize, 1, Configuration.MaximumAutomaticBatchSize);
                 _pluginInterface.SavePluginConfig(_configuration);
             }
-            string materials = _configuration.MaterialsRetainer ?? string.Empty;
-            string parts = _configuration.SubmarinePartsRetainer ?? string.Empty;
-            if (ImGui.InputText("Materials retainers", ref materials, 512))
-            {
-                _configuration.MaterialsRetainer = materials;
-                _pluginInterface.SavePluginConfig(_configuration);
-            }
-            if (ImGui.InputText("Submarine parts retainers", ref parts, 512))
-            {
-                _configuration.SubmarinePartsRetainer = parts;
-                _pluginInterface.SavePluginConfig(_configuration);
-            }
-            ImGui.TextWrapped("Enter retainer names separated by commas, highest priority first. Uses vnavmesh to walk to the bell.");
+            DrawRetainerPriorities();
         }
         ImGui.EndDisabled();
+    }
+
+    private void DrawRetainerPriorities()
+    {
+        if (_retainerPreferences() is not { } preferences)
+        {
+            ImGui.TextWrapped("Open a summoning bell to load this character's retainers.");
+            return;
+        }
+
+        if (preferences.Materials.Count == 0)
+        {
+            ImGui.TextDisabled("This character has no retainers.");
+            return;
+        }
+
+        ImGui.TextWrapped("Click to enable or disable. Drag to set priority, highest first.");
+        if (!ImGui.BeginTable("##RetainerPriorities", 2, ImGuiTableFlags.SizingFixedSame))
+            return;
+
+        ImGui.TableNextColumn();
+        DrawRetainerList("Materials", "WS_MATERIAL_RETAINER", preferences.Materials);
+        ImGui.TableNextColumn();
+        DrawRetainerList("Submarine parts", "WS_PART_RETAINER", preferences.SubmarineParts);
+        ImGui.EndTable();
+    }
+
+    private unsafe void DrawRetainerList(string heading, string payloadType, List<RetainerPreference> retainers)
+    {
+        ImGui.PushID(heading);
+        ImGui.TextUnformatted(heading);
+        int source = -1;
+        int target = -1;
+        float width = 160 * ImGui.GetIO().FontGlobalScale;
+        ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 2);
+        for (int index = 0; index < retainers.Count; index++)
+        {
+            var retainer = retainers[index];
+            Vector4 border = retainer.Enabled ? new(0.30f, 0.78f, 0.40f, 1) : new(0.88f, 0.29f, 0.29f, 1);
+            ImGui.PushStyleColor(ImGuiCol.Border, border);
+            if (ImGui.Button($"{retainer.Name}##{retainer.Id}", new Vector2(width, 0)))
+            {
+                retainer.Enabled = !retainer.Enabled;
+                _pluginInterface.SavePluginConfig(_configuration);
+            }
+            ImGui.PopStyleColor();
+
+            if (ImGui.BeginDragDropSource())
+            {
+                ulong id = retainer.Id;
+                ImGui.SetDragDropPayload(payloadType, new ReadOnlySpan<byte>(&id, sizeof(ulong)));
+                ImGui.TextUnformatted(retainer.Name);
+                ImGui.EndDragDropSource();
+            }
+
+            if (ImGui.BeginDragDropTarget())
+            {
+                var payload = ImGui.AcceptDragDropPayload(payloadType);
+                if (!payload.IsNull && payload.DataSize == sizeof(ulong))
+                {
+                    ulong id = *(ulong*)payload.Data;
+                    source = retainers.FindIndex(entry => entry.Id == id);
+                    target = index;
+                }
+                ImGui.EndDragDropTarget();
+            }
+
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip(retainer.Enabled ? "Enabled" : "Disabled");
+        }
+        ImGui.PopStyleVar();
+        ImGui.PopID();
+
+        if (source >= 0 && target >= 0 && source != target)
+        {
+            var moved = retainers[source];
+            retainers.RemoveAt(source);
+            retainers.Insert(target, moved);
+            _pluginInterface.SavePluginConfig(_configuration);
+        }
     }
 
     public void SaveWindowConfig() => _pluginInterface.SavePluginConfig(_configuration);

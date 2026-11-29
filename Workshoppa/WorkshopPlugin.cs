@@ -90,7 +90,8 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
             new IconCache(textureProvider), _chatGui, new RecipeTree(dataManager, _pluginLog), _retainerTransfer,
             _craftTiming, _pluginLog);
         _windowSystem.AddWindow(_mainWindow);
-        _configWindow = new(_pluginInterface, _configuration, _queueNotification, () => CurrentStage != Stage.Stopped);
+        _configWindow = new(_pluginInterface, _configuration, _queueNotification, () => CurrentStage != Stage.Stopped,
+            GetCurrentRetainerPreferences);
         _windowSystem.AddWindow(_configWindow);
         _repairKitWindow = new(_pluginLog, _gameGui, addonLifecycle, _configuration,
             _externalPluginHandler);
@@ -152,6 +153,7 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
 
         try
         {
+            RefreshRetainerRoster();
             if (CurrentStage != Stage.WaitForCollectedProduct &&
                 _mainWindow.State is MainWindow.ButtonState.Pause or MainWindow.ButtonState.Stop)
                 StopCraft();

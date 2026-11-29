@@ -61,7 +61,8 @@ partial class WorkshopPlugin
         if (!_configuration.AutomateRetainers)
             return beginOperations;
 
-        if (_configuration.MaterialRetainerNames.Length == 0 || _configuration.SubmarinePartRetainerNames.Length == 0)
+        var (materialsRetainers, partsRetainers) = _configuration.GetRetainerNames(_playerState.ContentId);
+        if (materialsRetainers.Length == 0 || partsRetainers.Length == 0)
         {
             FailCraft("Set at least one retainer for materials and one for submarine parts before starting automation.");
             return true;
@@ -147,9 +148,9 @@ partial class WorkshopPlugin
         _collection = null;
         _retryTrip = reason;
         _retainerTrip = new RetainerTrip(reason);
-        var materialsRetainers = _configuration.MaterialRetainerNames;
+        var (materialsRetainers, partsRetainers) = _configuration.GetRetainerNames(_playerState.ContentId);
         if (reason is TripReason.MakeRoom or TripReason.StoreBatch or TripReason.PrepareBatch or TripReason.BeginOperations)
-            AddRetainerActions(_retainerTrip, _configuration.SubmarinePartRetainerNames,
+            AddRetainerActions(_retainerTrip, partsRetainers,
                 RetainerTransfer.TransferKind.DepositSubmarineParts);
 
         if (reason == TripReason.BeginOperations)

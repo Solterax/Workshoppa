@@ -25,8 +25,7 @@ internal sealed class Configuration : IPluginConfiguration
     public int AutomaticBatchSize { get; set; } = DefaultAutomaticBatchSize;
     public string MaterialsRetainer { get; set; } = string.Empty;
     public string SubmarinePartsRetainer { get; set; } = string.Empty;
-    internal string[] MaterialRetainerNames => ReadRetainerNames(MaterialsRetainer);
-    internal string[] SubmarinePartRetainerNames => ReadRetainerNames(SubmarinePartsRetainer);
+    public Dictionary<ulong, RetainerPreferences> RetainersByCharacter { get; set; } = new();
     public ulong PendingWorkshopStorageFor { get; set; }
     public ulong PendingCraftingOperationsFor { get; set; }
     public List<Preset> Presets { get; set; } = new();
@@ -36,6 +35,17 @@ internal sealed class Configuration : IPluginConfiguration
 
     public WindowConfig MainWindowConfig { get; } = new();
     public WindowConfig ConfigWindowConfig { get; } = new();
+
+    internal (string[] Materials, string[] SubmarineParts) GetRetainerNames(ulong contentId)
+    {
+        if (RetainersByCharacter.TryGetValue(contentId, out var preferences))
+            return (EnabledRetainerNames(preferences.Materials), EnabledRetainerNames(preferences.SubmarineParts));
+
+        return (ReadRetainerNames(MaterialsRetainer), ReadRetainerNames(SubmarinePartsRetainer));
+    }
+
+    private static string[] EnabledRetainerNames(IEnumerable<RetainerPreference> preferences) =>
+        preferences.Where(retainer => retainer.Enabled).Select(retainer => retainer.Name).ToArray();
 
     private static string[] ReadRetainerNames(string? names) =>
         names?.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
