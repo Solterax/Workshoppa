@@ -121,64 +121,79 @@ internal sealed class ConfigWindow : LWindow, IPersistableWindowConfig
         if (!ImGui.BeginTable("##RetainerPriorities", 2, ImGuiTableFlags.SizingFixedSame))
             return;
 
-        ImGui.TableNextColumn();
-        DrawRetainerList("Materials", "WS_MATERIAL_RETAINER", preferences.Materials);
-        ImGui.TableNextColumn();
-        DrawRetainerList("Submarine parts", "WS_PART_RETAINER", preferences.SubmarineParts);
-        ImGui.EndTable();
-    }
+        ImGui.TableNextRow();
+        ImGui.TableSetColumnIndex(0);
+        ImGui.TextUnformatted("Materials");
+        ImGui.TableSetColumnIndex(1);
+        ImGui.TextUnformatted("Submarine parts");
 
-    private unsafe void DrawRetainerList(string heading, string payloadType, List<RetainerPreference> retainers)
-    {
-        ImGui.PushID(heading);
-        ImGui.TextUnformatted(heading);
-        int source = -1;
-        int target = -1;
+        (ulong Id, int Index)? materialDrop = null;
+        (ulong Id, int Index)? partsDrop = null;
         float width = 160 * ImGui.GetIO().FontGlobalScale;
         ImGui.PushStyleVar(ImGuiStyleVar.FrameBorderSize, 2);
-        for (int index = 0; index < retainers.Count; index++)
+        for (int index = 0; index < Math.Max(preferences.Materials.Count, preferences.SubmarineParts.Count); index++)
         {
-            var retainer = retainers[index];
-            Vector4 border = retainer.Enabled ? new(0.30f, 0.78f, 0.40f, 1) : new(0.88f, 0.29f, 0.29f, 1);
-            ImGui.PushStyleColor(ImGuiCol.Border, border);
-            if (ImGui.Button($"{retainer.Name}##{retainer.Id}", new Vector2(width, 0)))
-            {
-                retainer.Enabled = !retainer.Enabled;
-                _pluginInterface.SavePluginConfig(_configuration);
-            }
-            ImGui.PopStyleColor();
-
-            if (ImGui.BeginDragDropSource())
-            {
-                ulong id = retainer.Id;
-                ImGui.SetDragDropPayload(payloadType, new ReadOnlySpan<byte>(&id, sizeof(ulong)));
-                ImGui.TextUnformatted(retainer.Name);
-                ImGui.EndDragDropSource();
-            }
-
-            if (ImGui.BeginDragDropTarget())
-            {
-                var payload = ImGui.AcceptDragDropPayload(payloadType);
-                if (!payload.IsNull && payload.DataSize == sizeof(ulong))
-                {
-                    ulong id = *(ulong*)payload.Data;
-                    source = retainers.FindIndex(entry => entry.Id == id);
-                    target = index;
-                }
-                ImGui.EndDragDropTarget();
-            }
-
-            if (ImGui.IsItemHovered())
-                ImGui.SetTooltip(retainer.Enabled ? "Enabled" : "Disabled");
+            ImGui.TableNextRow();
+            if (ImGui.TableSetColumnIndex(0) && index < preferences.Materials.Count &&
+                DrawRetainerButton(preferences.Materials[index], "WS_MATERIAL_RETAINER", width) is { } materialId)
+                materialDrop = (materialId, index);
+            if (ImGui.TableSetColumnIndex(1) && index < preferences.SubmarineParts.Count &&
+                DrawRetainerButton(preferences.SubmarineParts[index], "WS_PART_RETAINER", width) is { } partId)
+                partsDrop = (partId, index);
         }
         ImGui.PopStyleVar();
-        ImGui.PopID();
+        ImGui.EndTable();
 
-        if (source >= 0 && target >= 0 && source != target)
+        ApplyRetainerDrop(preferences.Materials, materialDrop);
+        ApplyRetainerDrop(preferences.SubmarineParts, partsDrop);
+    }
+
+    private unsafe ulong? DrawRetainerButton(RetainerPreference retainer, string payloadType, float width)
+    {
+        ImGui.PushID(payloadType);
+        Vector4 border = retainer.Enabled ? new(0.30f, 0.78f, 0.40f, 1) : new(0.88f, 0.29f, 0.29f, 1);
+        ImGui.PushStyleColor(ImGuiCol.Border, border);
+        if (ImGui.Button($"{retainer.Name}##{retainer.Id}", new Vector2(width, 0)))
+        {
+            retainer.Enabled = !retainer.Enabled;
+            _pluginInterface.SavePluginConfig(_configuration);
+        }
+        ImGui.PopStyleColor();
+
+        if (ImGui.BeginDragDropSource())
+        {
+            ulong id = retainer.Id;
+            ImGui.SetDragDropPayload(payloadType, new ReadOnlySpan<byte>(&id, sizeof(ulong)));
+            ImGui.TextUnformatted(retainer.Name);
+            ImGui.EndDragDropSource();
+        }
+
+        ulong? droppedId = null;
+        if (ImGui.BeginDragDropTarget())
+        {
+            var payload = ImGui.AcceptDragDropPayload(payloadType);
+            if (!payload.IsNull && payload.DataSize == sizeof(ulong))
+                droppedId = *(ulong*)payload.Data;
+            ImGui.EndDragDropTarget();
+        }
+
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip(retainer.Enabled ? "Enabled" : "Disabled");
+        ImGui.PopID();
+        return droppedId;
+    }
+
+    private void ApplyRetainerDrop(List<RetainerPreference> retainers, (ulong Id, int Index)? drop)
+    {
+        if (drop is not { } target)
+            return;
+
+        int source = retainers.FindIndex(entry => entry.Id == target.Id);
+        if (source >= 0 && source != target.Index)
         {
             var moved = retainers[source];
             retainers.RemoveAt(source);
-            retainers.Insert(target, moved);
+            retainers.Insert(target.Index, moved);
             _pluginInterface.SavePluginConfig(_configuration);
         }
     }
