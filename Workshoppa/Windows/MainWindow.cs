@@ -699,20 +699,19 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
 
         foreach (var craft in _workshopCache.Crafts.OrderBy(x => x.Name))
         {
-            if (GetCraftAverage(craft.WorkshopItemId) is { } average)
+            if (GetCraftEstimate(craft.WorkshopItemId) is { } estimate)
             {
-                long samples = _configuration.CraftTimes[craft.WorkshopItemId].CompletedCrafts;
+                long samples = estimate.Samples;
                 string runs = samples == 1 ? "run" : "runs";
-                ImGui.TextWrapped($"{craft.Name}: {FormatDuration(average)} average ({samples:N0} {runs})");
+                ImGui.TextWrapped($"{craft.Name}: {FormatDuration(estimate.Average)} average ({samples:N0} {runs})");
             }
         }
     }
 
-    private double? GetCraftAverage(uint itemId) =>
-        _configuration.CraftTimes.TryGetValue(itemId, out var stats) &&
-        stats.CompletedCrafts > 0 && double.IsFinite(stats.TotalActiveSeconds) && stats.TotalActiveSeconds > 0
-            ? stats.GetAverageSeconds()
-            : null;
+    private double? GetCraftAverage(uint itemId) => GetCraftEstimate(itemId)?.Average;
+
+    private (double Average, long Samples)? GetCraftEstimate(uint itemId) =>
+        _configuration.CraftTimes.TryGetValue(itemId, out var stats) ? stats.GetEstimate() : null;
 
     private static string FormatDuration(double seconds)
     {

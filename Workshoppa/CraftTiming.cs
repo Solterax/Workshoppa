@@ -50,7 +50,8 @@ internal sealed class CraftTiming(Configuration configuration, TimeProvider? clo
     public void RecordCompletion()
     {
         Stop();
-        if (configuration.CurrentlyCraftedItem is not { ActiveCraftSeconds: > 0 } item)
+        if (configuration.CurrentlyCraftedItem is not { ActiveCraftSeconds: > 0 and var seconds } item ||
+            !double.IsFinite(seconds))
             return;
 
         if (!configuration.CraftTimes.TryGetValue(item.WorkshopItemId, out var stats))
@@ -59,7 +60,6 @@ internal sealed class CraftTiming(Configuration configuration, TimeProvider? clo
             configuration.CraftTimes.Add(item.WorkshopItemId, stats);
         }
 
-        stats.CompletedCrafts++;
-        stats.TotalActiveSeconds += item.ActiveCraftSeconds.Value;
+        stats.Record(seconds);
     }
 }

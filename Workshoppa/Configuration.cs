@@ -187,9 +187,33 @@ internal sealed class Configuration : IPluginConfiguration
 
     internal sealed class CraftTimingStats
     {
+        private const int RecentSampleLimit = 100;
+
         public long CompletedCrafts { get; set; }
         public double TotalActiveSeconds { get; set; }
-        public double GetAverageSeconds() => TotalActiveSeconds / CompletedCrafts;
+        public List<double> RecentActiveSeconds { get; set; } = [];
+
+        internal void Record(double seconds)
+        {
+            CompletedCrafts++;
+            TotalActiveSeconds += seconds;
+            RecentActiveSeconds ??= [];
+            RecentActiveSeconds.Add(seconds);
+            int excess = RecentActiveSeconds.Count - RecentSampleLimit;
+            if (excess > 0)
+                RecentActiveSeconds.RemoveRange(0, excess);
+        }
+
+        internal (double Average, long Samples)? GetEstimate()
+        {
+            if (RecentActiveSeconds is { Count: > 0 } recent)
+                return (recent.Average(), recent.Count);
+
+            if (CompletedCrafts > 0 && double.IsFinite(TotalActiveSeconds) && TotalActiveSeconds > 0)
+                return (TotalActiveSeconds / CompletedCrafts, CompletedCrafts);
+
+            return null;
+        }
     }
 
     internal sealed class TravelTimingStats
