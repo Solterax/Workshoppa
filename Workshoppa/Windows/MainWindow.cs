@@ -61,14 +61,16 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
 
         Position = new Vector2(100, 100);
         PositionCondition = ImGuiCond.FirstUseEver;
+        Size = new Vector2(460, 420);
+        SizeCondition = ImGuiCond.FirstUseEver;
 
         SizeConstraints = new WindowSizeConstraints
         {
-            MinimumSize = new Vector2(460, 50),
-            MaximumSize = new Vector2(600, 9999),
+            MinimumSize = new Vector2(460, 160),
+            MaximumSize = new Vector2(float.MaxValue),
         };
 
-        Flags = ImGuiWindowFlags.AlwaysAutoResize | ImGuiWindowFlags.MenuBar;
+        Flags = ImGuiWindowFlags.MenuBar;
         AllowClickthrough = false;
     }
 
@@ -771,28 +773,41 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
     private void CheckMaterial()
     {
         ImGui.Text("Items needed for active and unpaused crafts:");
-        var items = GetMaterialList();
-
-        ImGui.Indent(20);
-        foreach (var item in items)
+        var entries = GetMaterialList().Select(item =>
         {
             int inInventory = RetainerTransfer.CountInInventory(item.ItemId);
+            return (Item: item, InInventory: inInventory, Label: $"{item.Name} ({inInventory} / {item.TotalQuantity})");
+        }).ToArray();
+        if (entries.Length == 0)
+            return;
 
-            IDalamudTextureWrap? icon = _iconCache.GetIcon(item.IconId);
+        float iconSize = ImGui.GetFrameHeight();
+        var style = ImGui.GetStyle();
+        float columnWidth = entries.Max(entry => ImGui.CalcTextSize(entry.Label).X) +
+            iconSize + style.ItemInnerSpacing.X + 2 * style.CellPadding.X;
+        int columns = Math.Clamp((int)(ImGui.GetContentRegionAvail().X / columnWidth), 1, Math.Min(64, entries.Length));
+        if (!ImGui.BeginTable("##Materials", columns, ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.NoSavedSettings))
+            return;
+
+        foreach (var entry in entries)
+        {
+            if (!ImGui.TableNextColumn())
+                continue;
+
+            using var icon = _iconCache.GetIcon(entry.Item.IconId);
             if (icon != null)
             {
-                ImGui.Image(icon.Handle, new Vector2(ImGui.GetFrameHeight()));
-                ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.X);
-                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (ImGui.GetFrameHeight() - ImGui.GetTextLineHeight()) / 2);
-
-                icon.Dispose();
+                ImGui.Image(icon.Handle, new Vector2(iconSize));
+                ImGui.SameLine(0, style.ItemInnerSpacing.X);
+                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (iconSize - ImGui.GetTextLineHeight()) / 2);
             }
 
-            ImGui.TextColored(inInventory >= item.TotalQuantity ? ImGuiColors.HealerGreen : ImGuiColors.DalamudRed,
-                $"{item.Name} ({inInventory} / {item.TotalQuantity})");
+            using var color = ImRaii.PushColor(ImGuiCol.Text,
+                entry.InInventory >= entry.Item.TotalQuantity ? ImGuiColors.HealerGreen : ImGuiColors.DalamudRed);
+            ImGui.TextWrapped(entry.Label);
         }
 
-        ImGui.Unindent(20);
+        ImGui.EndTable();
     }
 
     private List<Ingredient> GetMaterialList()
