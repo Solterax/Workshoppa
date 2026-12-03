@@ -29,6 +29,7 @@ partial class WorkshopPlugin
                 {
                     WorkshopItemId = workshopItemId,
                     ActiveCraftSeconds = 0,
+                    IncludesPhaseTiming = true,
                     QueueBatchId = row?.BatchId,
                 };
             }

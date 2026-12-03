@@ -54,6 +54,7 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
     private Stage _currentStageInternal = Stage.Stopped;
     private DateTime _continueAt = DateTime.MinValue;
     private DateTime _fallbackAt = DateTime.MaxValue;
+    private bool _awaitingCraftPhaseTransition;
 
     public WorkshopPlugin(IDalamudPluginInterface pluginInterface, IGameGui gameGui, IFramework framework,
         ICondition condition, IClientState clientState, IObjectTable objectTable, IDataManager dataManager,
@@ -246,7 +247,9 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
             _condition[ConditionFlag.BetweenAreas51] ||
             GetDistanceToEventObject(_fabricationStationIds, out var fabricationStation) >= StationApproach.InteractionRange)
         {
-            SetCraftTimerActive(false);
+            SetCraftTimerActive(_awaitingCraftPhaseTransition && CurrentStage == Stage.TargetFabricationStation &&
+                               _clientState.IsLoggedIn && WorkshopTerritories.Contains(_clientState.TerritoryType) &&
+                               !_condition[ConditionFlag.BoundByDuty]);
             _mainWindow.NearFabricationStation = false;
             if (CraftProgressTimedOut())
                 FailCraft("The fabrication station was unavailable for too long.");
@@ -305,6 +308,7 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
                     break;
 
                 case Stage.TargetFabricationStation:
+                    _awaitingCraftPhaseTransition = false;
                     if (_configuration.CurrentlyCraftedItem is { StartedCrafting: true })
                         CurrentStage = Stage.SelectCraftBranch;
                     else

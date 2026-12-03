@@ -139,6 +139,7 @@ internal sealed class Configuration : IPluginConfiguration
         public Guid? QueueBatchId { get; set; }
         public double? ActiveCraftSeconds { get; set; }
         public bool CraftTimerRunning { get; set; }
+        public bool IncludesPhaseTiming { get; set; }
 
         public uint PhasesComplete { get; set; }
         public List<PhaseItem> ContributedItemsInCurrentPhase { get; set; } = new();
@@ -192,6 +193,7 @@ internal sealed class Configuration : IPluginConfiguration
         public long CompletedCrafts { get; set; }
         public double TotalActiveSeconds { get; set; }
         public List<double> RecentActiveSeconds { get; set; } = [];
+        public int RecentSamplesWithPhaseTiming { get; set; }
 
         internal void Record(double seconds)
         {
@@ -202,15 +204,20 @@ internal sealed class Configuration : IPluginConfiguration
             int excess = RecentActiveSeconds.Count - RecentSampleLimit;
             if (excess > 0)
                 RecentActiveSeconds.RemoveRange(0, excess);
+            RecentSamplesWithPhaseTiming = Math.Min(RecentActiveSeconds.Count, RecentSamplesWithPhaseTiming + 1);
         }
 
-        internal (double Average, long Samples)? GetEstimate()
+        internal (double Average, long Samples)? GetEstimate(int phaseCount)
         {
+            double legacyAdjustment = CraftTiming.EstimatedLegacyPhaseSeconds(phaseCount);
             if (RecentActiveSeconds is { Count: > 0 } recent)
-                return (recent.Average(), recent.Count);
+            {
+                int legacySamples = recent.Count - Math.Clamp(RecentSamplesWithPhaseTiming, 0, recent.Count);
+                return ((recent.Sum() + legacySamples * legacyAdjustment) / recent.Count, recent.Count);
+            }
 
             if (CompletedCrafts > 0 && double.IsFinite(TotalActiveSeconds) && TotalActiveSeconds > 0)
-                return (TotalActiveSeconds / CompletedCrafts, CompletedCrafts);
+                return (TotalActiveSeconds / CompletedCrafts + legacyAdjustment, CompletedCrafts);
 
             return null;
         }

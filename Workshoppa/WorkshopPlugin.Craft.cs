@@ -64,12 +64,14 @@ partial class WorkshopPlugin
             _configuration.CurrentlyCraftedItem!.ContributedItemsInCurrentPhase = new();
             _pluginInterface.SavePluginConfig(_configuration);
 
+            _awaitingCraftPhaseTransition = true;
             CurrentStage = Stage.TargetFabricationStation;
             _continueAt = DateTime.Now.AddSeconds(3);
         }
         else if (SelectSelectString("complete", 0, s => s.StartsWith("Complete the construction of", StringComparison.Ordinal)))
         {
             _pluginLog.Information("Item is almost complete, confirming last cutscene");
+            _awaitingCraftPhaseTransition = true;
             CurrentStage = Stage.TargetFabricationStation;
             _continueAt = DateTime.Now.AddSeconds(3);
         }

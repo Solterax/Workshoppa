@@ -8,6 +8,9 @@ internal sealed class CraftTiming(Configuration configuration, TimeProvider? clo
     private Configuration.CurrentItem? _runningItem;
     private long _startedAt;
 
+    // Older samples missed about 12.7 seconds across the Bridge's three phase transitions.
+    internal static double EstimatedLegacyPhaseSeconds(int phaseCount) => phaseCount * (12.7 / 3);
+
     public bool DiscardInterruptedSample()
     {
         if (configuration.CurrentlyCraftedItem is not { CraftTimerRunning: true } item)
@@ -27,6 +30,11 @@ internal sealed class CraftTiming(Configuration configuration, TimeProvider? clo
             return false;
 
         Stop();
+        if (!next.IncludesPhaseTiming)
+        {
+            next.ActiveCraftSeconds += EstimatedLegacyPhaseSeconds((int)next.PhasesComplete);
+            next.IncludesPhaseTiming = true;
+        }
         _runningItem = next;
         _startedAt = _clock.GetTimestamp();
         next.CraftTimerRunning = true;
@@ -45,7 +53,8 @@ internal sealed class CraftTiming(Configuration configuration, TimeProvider? clo
     }
 
     public double? GetElapsedSeconds(Configuration.CurrentItem item) =>
-        item.ActiveCraftSeconds + (item == _runningItem ? _clock.GetElapsedTime(_startedAt).TotalSeconds : 0);
+        item.ActiveCraftSeconds + (item == _runningItem ? _clock.GetElapsedTime(_startedAt).TotalSeconds : 0) +
+        (item.IncludesPhaseTiming ? 0 : EstimatedLegacyPhaseSeconds((int)item.PhasesComplete));
 
     public void RecordCompletion()
     {
