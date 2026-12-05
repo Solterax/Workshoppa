@@ -789,22 +789,32 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
         if (!ImGui.BeginTable("##Materials", columns, ImGuiTableFlags.SizingStretchSame | ImGuiTableFlags.NoSavedSettings))
             return;
 
-        foreach (var entry in entries)
+        int fullRows = entries.Length / columns;
+        int longerColumns = entries.Length % columns;
+        int rows = fullRows + (longerColumns > 0 ? 1 : 0);
+        for (int row = 0; row < rows; row++)
         {
-            if (!ImGui.TableNextColumn())
-                continue;
-
-            using var icon = _iconCache.GetIcon(entry.Item.IconId);
-            if (icon != null)
+            ImGui.TableNextRow();
+            int occupiedColumns = row == fullRows ? longerColumns : columns;
+            for (int column = 0; column < occupiedColumns; column++)
             {
-                ImGui.Image(icon.Handle, new Vector2(iconSize));
-                ImGui.SameLine(0, style.ItemInnerSpacing.X);
-                ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (iconSize - ImGui.GetTextLineHeight()) / 2);
-            }
+                if (!ImGui.TableSetColumnIndex(column))
+                    continue;
 
-            using var color = ImRaii.PushColor(ImGuiCol.Text,
-                entry.InInventory >= entry.Item.TotalQuantity ? ImGuiColors.HealerGreen : ImGuiColors.DalamudRed);
-            ImGui.TextWrapped(entry.Label);
+                int index = column * fullRows + Math.Min(column, longerColumns) + row;
+                var entry = entries[index];
+                using var icon = _iconCache.GetIcon(entry.Item.IconId);
+                if (icon != null)
+                {
+                    ImGui.Image(icon.Handle, new Vector2(iconSize));
+                    ImGui.SameLine(0, style.ItemInnerSpacing.X);
+                    ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (iconSize - ImGui.GetTextLineHeight()) / 2);
+                }
+
+                using var color = ImRaii.PushColor(ImGuiCol.Text,
+                    entry.InInventory >= entry.Item.TotalQuantity ? ImGuiColors.HealerGreen : ImGuiColors.DalamudRed);
+                ImGui.TextWrapped(entry.Label);
+            }
         }
 
         ImGui.EndTable();
