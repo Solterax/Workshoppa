@@ -400,6 +400,8 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
 
     internal void OpenConfigWindow() => _configWindow.IsOpenAndUncollapsed = true;
 
+    internal void ToggleConfigWindow() => _configWindow.IsOpenAndUncollapsed = !_configWindow.IsOpen;
+
     private void ProcessBuyCommand(string command, string arguments)
     {
         if (_ceruleumTankWindow.TryParseBuyRequest(arguments, out int missingQuantity))

@@ -93,7 +93,7 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
             ImGui.EndDisabled();
 
             if (ImGui.MenuItem("Config"))
-                _plugin.OpenConfigWindow();
+                _plugin.ToggleConfigWindow();
 
             ImGui.EndMenuBar();
         }
@@ -239,9 +239,10 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
         float pauseButtonWidth = ImGui.CalcTextSize("Resume").X + 2 * ImGui.GetStyle().FramePadding.X;
         Configuration.QueuedItem? itemToRemove = null;
         if (_configuration.ItemQueue.Count > 0 &&
-            ImGui.BeginTable("##QueueRows", 2, ImGuiTableFlags.NoSavedSettings))
+            ImGui.BeginTable("##QueueRows", 3, ImGuiTableFlags.NoSavedSettings))
         {
             ImGui.TableSetupColumn("Craft", ImGuiTableColumnFlags.WidthStretch);
+            ImGui.TableSetupColumn("Craft time", ImGuiTableColumnFlags.WidthFixed);
             ImGui.TableSetupColumn("Queue action", ImGuiTableColumnFlags.WidthFixed, pauseButtonWidth);
             for (int i = 0; i < _configuration.ItemQueue.Count; ++i)
             {
@@ -254,6 +255,9 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
                     itemToRemove = item;
 
                 ImGui.TableSetColumnIndex(1);
+                DrawQueuedCraftTime(item, craft);
+
+                ImGui.TableSetColumnIndex(2);
                 using var disabled = ImRaii.Disabled(_retainerTransfer.IsBusy ||
                     (_configuration.AutomateRetainers && _plugin.CurrentStage != Stage.Stopped));
                 if (ImGui.Button(item.IsPaused ? "Resume" : "Pause", new Vector2(pauseButtonWidth, 0)))
@@ -322,6 +326,13 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
 
     private bool DrawQueueItem(Configuration.QueuedItem item, WorkshopCraft craft, bool queueLocked)
     {
+        bool remove;
+        using (ImRaii.Disabled(queueLocked || !ImGui.GetIO().KeyCtrl))
+            remove = ImGui.Button("×##RemoveQueueItem", new Vector2(ImGui.GetFrameHeight()));
+        if (ImGui.IsItemHovered(ImGuiHoveredFlags.AllowWhenDisabled))
+            ImGui.SetTooltip(queueLocked ? "Queue editing is locked." : "Hold Ctrl and click to remove this row.");
+        ImGui.SameLine(0, ImGui.GetStyle().ItemInnerSpacing.X);
+
         using IDalamudTextureWrap? icon = _iconCache.GetIcon(craft.IconId);
         if (icon != null)
         {
@@ -345,11 +356,11 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
         ImGui.TextWrapped(craft.Name);
         ImGui.OpenPopupOnItemClick("##QueueItemActions");
         if (!ImGui.BeginPopup("##QueueItemActions"))
-            return false;
+            return remove;
 
-        bool remove = ImGui.MenuItem($"Remove {craft.Name}");
+        bool removeFromMenu = ImGui.MenuItem($"Remove {craft.Name}");
         ImGui.EndPopup();
-        return remove;
+        return remove || removeFromMenu;
     }
 
     private void DrawPresetsMenu()
@@ -642,6 +653,19 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
     public override void OnClose()
     {
         OpenReason = EOpenReason.None;
+    }
+
+    private void DrawQueuedCraftTime(Configuration.QueuedItem item, WorkshopCraft craft)
+    {
+        ImGui.AlignTextToFramePadding();
+        if (GetCraftEstimate(item.WorkshopItemId, craft.Phases.Count) is { } estimate)
+        {
+            ImGui.TextUnformatted($"~{FormatDuration(estimate.Average * item.Quantity)}");
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip($"About {FormatDuration(estimate.Average)} per craft");
+        }
+        else
+            ImGui.TextDisabled("Learning");
     }
 
     private void DrawQueueEstimate()
