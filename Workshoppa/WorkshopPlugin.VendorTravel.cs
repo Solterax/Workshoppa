@@ -69,12 +69,20 @@ partial class WorkshopPlugin
 
             if (Stopwatch.GetElapsedTime(trip.Started) > TimeSpan.FromMinutes(5))
             {
-                FailVendorTravel($"Timed out travelling to {trip.Vendor.Name}.");
+                FailVendorTravel(trip.TeleportName is { } pending
+                    ? $"Timed out waiting for Lifestream to reach {trip.Vendor.Name}'s map ({trip.Vendor.Map}) via {pending}."
+                    : $"Timed out travelling to {trip.Vendor.Name}.");
                 return true;
             }
 
-            if (_condition[ConditionFlag.BetweenAreas] || _condition[ConditionFlag.BetweenAreas51] ||
-                _objectTable.LocalPlayer is not { } player)
+            if (_condition[ConditionFlag.BetweenAreas] || _condition[ConditionFlag.BetweenAreas51])
+            {
+                if (trip.TeleportName != null)
+                    trip.SawTeleportActivity = true;
+                return true;
+            }
+
+            if (_objectTable.LocalPlayer is not { } player)
                 return true;
 
             if (trip.ContentId != _playerState.ContentId)
@@ -108,45 +116,46 @@ partial class WorkshopPlugin
                     return true;
                 }
 
-                trip.RouteSelected = true;
                 string? aetheryte = FindVendorAetheryte(trip.Vendor, trip.Marker);
-                if (aetheryte != null)
-                {
-                    if (_lifestreamBusy?.HasFunction != true || !_commandManager.ProcessCommand($"/li {aetheryte}"))
-                        FailVendorTravel("Enable Lifestream to teleport to the material vendor.");
-                    else
-                    {
-                        trip.TeleportName = aetheryte;
-                        trip.TeleportStarted = Stopwatch.GetTimestamp();
-                    }
-
-                    return true;
-                }
-
-                if (!IsOnVendorMap(trip.Vendor))
+                if (aetheryte == null)
                 {
                     FailVendorTravel($"No unlocked aetheryte route was found for {trip.Vendor.Name}.");
                     return true;
                 }
+
+                trip.StartedOnVendorMap = IsOnVendorMap(trip.Vendor);
+                if (_lifestreamBusy?.HasFunction != true || !_commandManager.ProcessCommand($"/li {aetheryte}"))
+                {
+                    FailVendorTravel("Enable Lifestream to teleport to the material vendor.");
+                    return true;
+                }
+
+                trip.RouteSelected = true;
+                trip.TeleportName = aetheryte;
+                trip.TeleportStarted = Stopwatch.GetTimestamp();
+                return true;
             }
 
             if (trip.TeleportName is { } name)
             {
                 bool busy = IsLifestreamBusy();
-                trip.SawLifestreamBusy |= busy;
-                if (busy || (!trip.SawLifestreamBusy && Stopwatch.GetElapsedTime(trip.TeleportStarted) < TimeSpan.FromSeconds(4)))
+                trip.SawTeleportActivity |= busy;
+                if (busy || !IsOnVendorMap(trip.Vendor))
                     return true;
 
-                trip.TeleportName = null;
-                if (!IsOnVendorMap(trip.Vendor) || !trip.SawLifestreamBusy)
+                // A teleport within the vendor map may keep the same map ID.
+                if (trip.StartedOnVendorMap && !trip.SawTeleportActivity)
                 {
-                    FailVendorTravel($"Lifestream did not complete the route through {name} to the vendor map.");
+                    if (Stopwatch.GetElapsedTime(trip.TeleportStarted) > TimeSpan.FromSeconds(15))
+                        FailVendorTravel($"Lifestream did not start the teleport through {name}.");
                     return true;
                 }
+
+                trip.TeleportName = null;
             }
 
             if (!IsOnVendorMap(trip.Vendor))
-                FailVendorTravel($"The teleport route ended outside {trip.Vendor.Name}'s map.");
+                FailVendorTravel($"You left {trip.Vendor.Name}'s map during vendor travel.");
             else if (_workshopNavigation.IsReady)
                 NavigateToVendor(trip, player.Position);
         }
@@ -289,7 +298,8 @@ partial class WorkshopPlugin
         public long RecheckAt { get; set; }
         public bool RouteSelected { get; set; }
         public string? TeleportName { get; set; }
-        public bool SawLifestreamBusy { get; set; }
+        public bool StartedOnVendorMap { get; set; }
+        public bool SawTeleportActivity { get; set; }
         public long TeleportStarted { get; set; }
         public Vector3? Destination { get; set; }
         public long? MountStarted { get; set; }
