@@ -22,6 +22,7 @@ internal sealed class Configuration : IPluginConfiguration
     public bool NotifyOnQueueCompletionInBackground { get; set; }
     public bool UseWorkshoppaDesktopPopup { get; set; }
     public bool AutomateRetainers { get; set; }
+    public bool TravelToMaterialVendors { get; set; }
     public int AutomaticBatchSize { get; set; } = DefaultAutomaticBatchSize;
     public string MaterialsRetainer { get; set; } = string.Empty;
     public string SubmarinePartsRetainer { get; set; } = string.Empty;

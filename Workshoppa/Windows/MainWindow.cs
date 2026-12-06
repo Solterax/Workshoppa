@@ -800,6 +800,9 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
 
     private void CheckMaterial()
     {
+        if (_plugin.IsTravellingToVendor && ImGui.Button("Stop vendor travel"))
+            _plugin.StopVendorTravel();
+
         ImGui.Text("Items needed for active and unpaused crafts:");
         var entries = GetMaterialList().Select(item =>
         {
@@ -846,22 +849,29 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
                 ImGui.EndGroup();
 
                 if (ImGui.IsItemHovered())
-                    ShowMaterialVendor(entry.Item);
+                    ShowMaterialVendor(entry.Item, entry.InInventory < entry.Item.TotalQuantity);
             }
         }
 
         ImGui.EndTable();
     }
 
-    private void ShowMaterialVendor(Ingredient ingredient)
+    private void ShowMaterialVendor(Ingredient ingredient, bool isMissing)
     {
         if (_itemVendors.FindVendor(ingredient.ItemId) is { } vendor)
         {
             bool clicked = ImGui.IsItemClicked(ImGuiMouseButton.Left);
+            bool travel = isMissing && _configuration.TravelToMaterialVendors;
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            ImGui.SetTooltip($"Click to show {vendor.Name} on the map and post the location in chat.");
+            ImGui.SetTooltip(travel
+                ? $"Click to show {vendor.Name} on the map and travel there."
+                : $"Click to show {vendor.Name} on the map and post the location in chat.");
             if (clicked)
+            {
                 _itemVendors.ShowOnMap(ingredient.ItemId, vendor);
+                if (travel)
+                    _plugin.RequestVendorTravel(ingredient.ItemId, vendor);
+            }
         }
         else if (!_itemVendors.IsAvailable && _recipeTree.GetNpcPurchasePrice(ingredient.ItemId) > 0)
         {
@@ -869,7 +879,7 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
         }
     }
 
-    private List<Ingredient> GetMaterialList()
+    internal List<Ingredient> GetMaterialList()
     {
         List<uint> workshopItemIds = _configuration.RunnableQueue
             .SelectMany(x => Enumerable.Range(0, x.Quantity).Select(_ => x.WorkshopItemId))

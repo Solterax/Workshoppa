@@ -15,6 +15,8 @@ internal sealed class WorkshopNavigation(IDalamudPluginInterface pluginInterface
     private readonly ICallGateSubscriber<bool> _simpleMove = pluginInterface.GetIpcSubscriber<bool>("vnavmesh.SimpleMove.PathfindInProgress");
     private readonly ICallGateSubscriber<Vector3, float, float, Vector3?> _nearest =
         pluginInterface.GetIpcSubscriber<Vector3, float, float, Vector3?>("vnavmesh.Query.Mesh.NearestPoint");
+    private readonly ICallGateSubscriber<Vector3, bool, float, Vector3?> _floor =
+        pluginInterface.GetIpcSubscriber<Vector3, bool, float, Vector3?>("vnavmesh.Query.Mesh.PointOnFloor");
     private readonly ICallGateSubscriber<Vector3, Vector3, bool, CancellationToken, Task<List<Vector3>>> _pathfind =
         pluginInterface.GetIpcSubscriber<Vector3, Vector3, bool, CancellationToken, Task<List<Vector3>>>("vnavmesh.Nav.PathfindCancelable");
     private readonly ICallGateSubscriber<List<Vector3>, bool, object> _move =
@@ -24,8 +26,16 @@ internal sealed class WorkshopNavigation(IDalamudPluginInterface pluginInterface
     private Task<List<Vector3>>? _waypoints;
     private bool _walking;
 
+    public bool IsAvailable => _ready.HasFunction && _pathfind.HasFunction && _nearest.HasFunction &&
+                               _floor.HasFunction && _running.HasFunction && _simpleMove.HasFunction &&
+                               _move.HasAction && _stop.HasAction;
+    public bool IsReady => _ready.InvokeFunc();
+    public bool IsBusy => _running.InvokeFunc() || _simpleMove.InvokeFunc();
+
+    public Vector3? FindFloor(Vector3 location) => _floor.InvokeFunc(location with { Y = 1024 }, false, 5);
+
     public string? Update(Vector3 position, Vector3 destination, out bool canRetry,
-        Func<Vector3, bool>? canUseEndpoint = null)
+        Func<Vector3, bool>? canUseEndpoint = null, bool fly = false)
     {
         canRetry = false;
         if (!_ready.HasFunction || !_pathfind.HasFunction)
@@ -53,7 +63,7 @@ internal sealed class WorkshopNavigation(IDalamudPluginInterface pluginInterface
                 return "vnavmesh could not find a walkable point near the destination.";
             }
             _cancelPath = new CancellationTokenSource();
-            _waypoints = _pathfind.InvokeFunc(position, target, false, _cancelPath.Token);
+            _waypoints = _pathfind.InvokeFunc(position, target, fly, _cancelPath.Token);
             return null;
         }
 
@@ -72,7 +82,7 @@ internal sealed class WorkshopNavigation(IDalamudPluginInterface pluginInterface
             return "vnavmesh's route ends outside interaction range.";
         }
 
-        _move.InvokeAction(_waypoints.Result, false);
+        _move.InvokeAction(_waypoints.Result, fly);
         _walking = true;
         return null;
     }

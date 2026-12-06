@@ -51,7 +51,7 @@ internal sealed class ItemVendorLocationIpc(IDalamudPluginInterface pluginInterf
 
     public void ShowOnMap(uint itemId, Vendor vendor)
     {
-        var mapLink = SeString.CreateMapLink(vendor.Territory, vendor.Map, vendor.X, vendor.Y);
+        var mapLink = SeString.CreateMapLink(vendor.Territory, vendor.Map, vendor.X, vendor.Y, 0);
         var message = new SeStringBuilder();
         message.Append(SeString.CreateItemLink(itemId, false));
         message.AddText($" can be purchased from {vendor.Name} at ");

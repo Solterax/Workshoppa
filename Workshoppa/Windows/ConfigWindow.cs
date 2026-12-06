@@ -82,6 +82,15 @@ internal sealed class ConfigWindow : LWindow, IPersistableWindowConfig
             ImGui.TextWrapped(testStatus);
 
         ImGui.Separator();
+        bool travelToVendors = _configuration.TravelToMaterialVendors;
+        if (ImGui.Checkbox("Travel to material vendors", ref travelToVendors))
+        {
+            _configuration.TravelToMaterialVendors = travelToVendors;
+            _pluginInterface.SavePluginConfig(_configuration);
+        }
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("Click a missing material in Check Inventory to travel using Lifestream and vnavmesh.");
+
         ImGui.BeginDisabled(_isCrafting());
         bool automatic = _configuration.AutomateRetainers;
         if (ImGui.Checkbox("Automate crafting and retainer trips", ref automatic))

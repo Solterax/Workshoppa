@@ -59,7 +59,7 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
     public WorkshopPlugin(IDalamudPluginInterface pluginInterface, IGameGui gameGui, IFramework framework,
         ICondition condition, IClientState clientState, IObjectTable objectTable, IDataManager dataManager,
         ICommandManager commandManager, IPluginLog pluginLog, IAddonLifecycle addonLifecycle, IChatGui chatGui,
-        ITextureProvider textureProvider, IPlayerState playerState)
+        ITextureProvider textureProvider, IPlayerState playerState, IAetheryteList aetherytes)
     {
         _pluginInterface = pluginInterface;
         _gameGui = gameGui;
@@ -73,6 +73,7 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
         _pluginLog = pluginLog;
         _addonLifecycle = addonLifecycle;
         _chatGui = chatGui;
+        _aetherytes = aetherytes;
 
         _externalPluginHandler = new ExternalPluginHandler(_pluginInterface, _pluginLog);
         _retainerTransfer = new RetainerTransfer(gameGui, condition, dataManager, pluginLog);
@@ -151,6 +152,8 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
     private void FrameworkUpdate(IFramework framework)
     {
         _queueNotification.Update();
+        if (UpdateVendorTravel())
+            return;
 
         try
         {
@@ -423,6 +426,7 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
 
     public void Dispose()
     {
+        StopVendorTravel();
         EndRetainerTrip();
         _workshopNavigation.Dispose();
         SetCraftTimerActive(false);
