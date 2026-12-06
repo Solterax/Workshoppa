@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Game.Text.SeStringHandling;
+using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Dalamud.Plugin;
 using Dalamud.Plugin.Ipc;
 using Dalamud.Plugin.Ipc.Exceptions;
@@ -11,7 +12,7 @@ using Lumina.Excel.Sheets;
 namespace Workshoppa.External;
 
 internal sealed class ItemVendorLocationIpc(IDalamudPluginInterface pluginInterface, IDataManager dataManager,
-    IChatGui chatGui, IPluginLog log)
+    IChatGui chatGui, IGameGui gameGui, IPluginLog log)
 {
     private readonly ICallGateSubscriber<uint, bool, HashSet<(uint NpcId, uint Territory, (float X, float Y) Position)>?> _itemVendors =
         pluginInterface.GetIpcSubscriber<uint, bool, HashSet<(uint, uint, (float, float))>?>(
@@ -48,13 +49,17 @@ internal sealed class ItemVendorLocationIpc(IDalamudPluginInterface pluginInterf
         return vendor;
     }
 
-    public void PrintLink(uint itemId, Vendor vendor)
+    public void ShowOnMap(uint itemId, Vendor vendor)
     {
+        var mapLink = SeString.CreateMapLink(vendor.Territory, vendor.Map, vendor.X, vendor.Y);
         var message = new SeStringBuilder();
         message.Append(SeString.CreateItemLink(itemId, false));
         message.AddText($" can be purchased from {vendor.Name} at ");
-        message.Append(SeString.CreateMapLink(vendor.Territory, vendor.Map, vendor.X, vendor.Y));
+        message.Append(mapLink);
         chatGui.Print(message.BuiltString);
+
+        if (mapLink.Payloads.OfType<MapLinkPayload>().FirstOrDefault() is { } location)
+            gameGui.OpenMapWithMapLink(location);
     }
 
     private Vendor? LookupVendor(uint itemId)

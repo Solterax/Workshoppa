@@ -859,9 +859,9 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
         {
             bool clicked = ImGui.IsItemClicked(ImGuiMouseButton.Left);
             ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
-            ImGui.SetTooltip($"Click to post {vendor.Name}'s location in chat.");
+            ImGui.SetTooltip($"Click to show {vendor.Name} on the map and post the location in chat.");
             if (clicked)
-                _itemVendors.PrintLink(ingredient.ItemId, vendor);
+                _itemVendors.ShowOnMap(ingredient.ItemId, vendor);
         }
         else if (!_itemVendors.IsAvailable && _recipeTree.GetNpcPurchasePrice(ingredient.ItemId) > 0)
         {
