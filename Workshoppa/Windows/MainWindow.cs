@@ -15,6 +15,7 @@ using Dalamud.Plugin;
 using Dalamud.Plugin.Services;
 using LLib;
 using LLib.ImGui;
+using Workshoppa.External;
 using Workshoppa.GameData;
 
 namespace Workshoppa.Windows;
@@ -36,6 +37,7 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
     private readonly RetainerTransfer _retainerTransfer;
     private readonly CraftTiming _craftTiming;
     private readonly IPluginLog _pluginLog;
+    private readonly ItemVendorLocationIpc _itemVendors;
 
     private string _searchString = string.Empty;
     private bool _checkInventory;
@@ -43,7 +45,8 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
 
     public MainWindow(WorkshopPlugin plugin, IDalamudPluginInterface pluginInterface, IClientState clientState,
         IObjectTable objectTable, Configuration configuration, WorkshopCache workshopCache, IconCache iconCache, IChatGui chatGui,
-        RecipeTree recipeTree, RetainerTransfer retainerTransfer, CraftTiming craftTiming, IPluginLog pluginLog)
+        RecipeTree recipeTree, RetainerTransfer retainerTransfer, CraftTiming craftTiming, IPluginLog pluginLog,
+        ItemVendorLocationIpc itemVendors)
         : base($"Workshoppa v{typeof(MainWindow).Assembly.GetName().Version!.ToString(3)}###WorkshoppaMainWindow")
     {
         _plugin = plugin;
@@ -58,6 +61,7 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
         _retainerTransfer = retainerTransfer;
         _craftTiming = craftTiming;
         _pluginLog = pluginLog;
+        _itemVendors = itemVendors;
 
         Position = new Vector2(100, 100);
         PositionCondition = ImGuiCond.FirstUseEver;
@@ -827,6 +831,7 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
 
                 int index = column * fullRows + Math.Min(column, longerColumns) + row;
                 var entry = entries[index];
+                ImGui.BeginGroup();
                 using var icon = _iconCache.GetIcon(entry.Item.IconId);
                 if (icon != null)
                 {
@@ -835,13 +840,33 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
                     ImGui.SetCursorPosY(ImGui.GetCursorPosY() + (iconSize - ImGui.GetTextLineHeight()) / 2);
                 }
 
-                using var color = ImRaii.PushColor(ImGuiCol.Text,
-                    entry.InInventory >= entry.Item.TotalQuantity ? ImGuiColors.HealerGreen : ImGuiColors.DalamudRed);
-                ImGui.TextWrapped(entry.Label);
+                using (ImRaii.PushColor(ImGuiCol.Text,
+                           entry.InInventory >= entry.Item.TotalQuantity ? ImGuiColors.HealerGreen : ImGuiColors.DalamudRed))
+                    ImGui.TextWrapped(entry.Label);
+                ImGui.EndGroup();
+
+                if (ImGui.IsItemHovered())
+                    ShowMaterialVendor(entry.Item);
             }
         }
 
         ImGui.EndTable();
+    }
+
+    private void ShowMaterialVendor(Ingredient ingredient)
+    {
+        if (_itemVendors.FindVendor(ingredient.ItemId) is { } vendor)
+        {
+            bool clicked = ImGui.IsItemClicked(ImGuiMouseButton.Left);
+            ImGui.SetMouseCursor(ImGuiMouseCursor.Hand);
+            ImGui.SetTooltip($"Click to post {vendor.Name}'s location in chat.");
+            if (clicked)
+                _itemVendors.PrintLink(ingredient.ItemId, vendor);
+        }
+        else if (!_itemVendors.IsAvailable && _recipeTree.GetNpcPurchasePrice(ingredient.ItemId) > 0)
+        {
+            ImGui.SetTooltip("Enable Item Vendor Location to get a vendor map link.");
+        }
     }
 
     private List<Ingredient> GetMaterialList()

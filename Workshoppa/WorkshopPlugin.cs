@@ -89,7 +89,7 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
 
         _mainWindow = new(this, _pluginInterface, _clientState, _objectTable, _configuration, _workshopCache,
             new IconCache(textureProvider), _chatGui, new RecipeTree(dataManager, _pluginLog), _retainerTransfer,
-            _craftTiming, _pluginLog);
+            _craftTiming, _pluginLog, new ItemVendorLocationIpc(pluginInterface, dataManager, chatGui, pluginLog));
         _windowSystem.AddWindow(_mainWindow);
         _configWindow = new(_pluginInterface, _configuration, _queueNotification, () => CurrentStage != Stage.Stopped,
             GetCurrentRetainerPreferences);

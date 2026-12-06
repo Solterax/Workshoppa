@@ -1,0 +1,96 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using Dalamud.Game.Text.SeStringHandling;
+using Dalamud.Plugin;
+using Dalamud.Plugin.Ipc;
+using Dalamud.Plugin.Ipc.Exceptions;
+using Dalamud.Plugin.Services;
+using Lumina.Excel.Sheets;
+
+namespace Workshoppa.External;
+
+internal sealed class ItemVendorLocationIpc(IDalamudPluginInterface pluginInterface, IDataManager dataManager,
+    IChatGui chatGui, IPluginLog log)
+{
+    private readonly ICallGateSubscriber<uint, bool, HashSet<(uint NpcId, uint Territory, (float X, float Y) Position)>?> _itemVendors =
+        pluginInterface.GetIpcSubscriber<uint, bool, HashSet<(uint, uint, (float, float))>?>(
+            "ItemVendorLocation.GetItemVendors");
+    private readonly ICallGateSubscriber<uint, (uint Territory, (float X, float Y) Position)?> _vendorLocation =
+        pluginInterface.GetIpcSubscriber<uint, (uint, (float, float))?>("ItemVendorLocation.GetVendorLocation");
+
+    private readonly Dictionary<uint, Vendor?> _vendors = new();
+    private long _refreshAt;
+
+    public bool IsAvailable => _itemVendors.HasFunction && _vendorLocation.HasFunction;
+
+    public Vendor? FindVendor(uint itemId)
+    {
+        if (!IsAvailable)
+        {
+            _vendors.Clear();
+            return null;
+        }
+
+        long now = Environment.TickCount64;
+        if (now >= _refreshAt)
+        {
+            _vendors.Clear();
+            _refreshAt = now + 30_000;
+        }
+
+        if (!_vendors.TryGetValue(itemId, out var vendor))
+        {
+            vendor = LookupVendor(itemId);
+            _vendors[itemId] = vendor;
+        }
+
+        return vendor;
+    }
+
+    public void PrintLink(uint itemId, Vendor vendor)
+    {
+        var message = new SeStringBuilder();
+        message.Append(SeString.CreateItemLink(itemId, false));
+        message.AddText($" can be purchased from {vendor.Name} at ");
+        message.Append(SeString.CreateMapLink(vendor.Territory, vendor.Map, vendor.X, vendor.Y));
+        chatGui.Print(message.BuiltString);
+    }
+
+    private Vendor? LookupVendor(uint itemId)
+    {
+        try
+        {
+            var candidates = _itemVendors.InvokeFunc(itemId, true);
+            if (candidates == null)
+                return null;
+
+            var residents = dataManager.GetExcelSheet<ENpcResident>();
+            var territories = dataManager.GetExcelSheet<TerritoryType>();
+            foreach (uint npcId in candidates.Select(candidate => candidate.NpcId).Distinct())
+            {
+                // The vendor list IPC can return X in both coordinate fields.
+                if (_vendorLocation.InvokeFunc(npcId) is not { } location ||
+                    !territories.TryGetRow(location.Territory, out var territory) || !territory.Map.IsValid ||
+                    !residents.TryGetRow(npcId, out var resident))
+                    continue;
+
+                string name = resident.Singular.ExtractText();
+                if (!string.IsNullOrWhiteSpace(name))
+                    return new Vendor(name, location.Territory, territory.Map.RowId, location.Position.X, location.Position.Y);
+            }
+        }
+        catch (IpcNotReadyError)
+        {
+            return null;
+        }
+        catch (Exception exception)
+        {
+            log.Warning(exception, $"Item Vendor Location could not look up item {itemId}.");
+        }
+
+        return null;
+    }
+
+    internal readonly record struct Vendor(string Name, uint Territory, uint Map, float X, float Y);
+}
