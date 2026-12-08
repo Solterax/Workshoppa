@@ -82,7 +82,8 @@ internal sealed class ItemVendorLocationIpc(IDalamudPluginInterface pluginInterf
 
                 string name = resident.Singular.ExtractText();
                 if (!string.IsNullOrWhiteSpace(name))
-                    return new Vendor(name, location.Territory, territory.Map.RowId, location.Position.X, location.Position.Y);
+                    return new Vendor(npcId, name, location.Territory, territory.Map.RowId, location.Position.X,
+                        location.Position.Y);
             }
         }
         catch (IpcNotReadyError)
@@ -97,5 +98,5 @@ internal sealed class ItemVendorLocationIpc(IDalamudPluginInterface pluginInterf
         return null;
     }
 
-    internal readonly record struct Vendor(string Name, uint Territory, uint Map, float X, float Y);
+    internal readonly record struct Vendor(uint NpcId, string Name, uint Territory, uint Map, float X, float Y);
 }

@@ -3,6 +3,7 @@ using System.Diagnostics;
 using System.Linq;
 using System.Numerics;
 using Dalamud.Game.ClientState.Conditions;
+using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Dalamud.Plugin.Services;
 using FFXIVClientStructs.FFXIV.Client.Game;
@@ -16,6 +17,8 @@ namespace Workshoppa;
 partial class WorkshopPlugin
 {
     private const float VendorArrivalDistance = 3;
+    private const float VendorApproachDistance = 2.5f;
+    private const float VendorApproachTolerance = 1.25f;
     private const uint MountRouletteAction = 9;
     private const uint CityTerritoryUse = 0;
     private readonly IAetheryteList _aetherytes;
@@ -170,6 +173,15 @@ partial class WorkshopPlugin
 
     private unsafe void NavigateToVendor(VendorTrip trip, Vector3 position)
     {
+        if (!trip.ApproachingNpc && FindVendorApproach(trip) is { } approach)
+        {
+            if (trip.Destination != null)
+                _workshopNavigation.Stop();
+
+            trip.Destination = approach;
+            trip.ApproachingNpc = true;
+        }
+
         if (trip.Destination == null)
         {
             trip.Destination = _workshopNavigation.FindFloor(trip.Marker);
@@ -181,15 +193,19 @@ partial class WorkshopPlugin
         }
 
         Vector3 destination = trip.Destination.Value;
-        if (Vector3.DistanceSquared(position, destination) <= VendorArrivalDistance * VendorArrivalDistance)
+        float tolerance = trip.ApproachingNpc ? VendorApproachTolerance : VendorArrivalDistance;
+        if (Vector3.DistanceSquared(position, destination) <= tolerance * tolerance)
         {
-            StopVendorTravel();
+            if (trip.ApproachingNpc)
+                StopVendorTravel();
+            else
+                FailVendorTravel($"Could not find a walkable spot in front of {trip.Vendor.Name}.");
             return;
         }
 
-        bool fly = _dataManager.GetExcelSheet<TerritoryType>().GetRow(trip.Vendor.Territory).TerritoryIntendedUse.RowId
-                   != CityTerritoryUse && GamePlayerState.Instance()->CanFly;
-        if (fly && !_condition[ConditionFlag.Mounted])
+        bool mounted = _condition[ConditionFlag.Mounted];
+        var territory = _dataManager.GetExcelSheet<TerritoryType>().GetRow(trip.Vendor.Territory);
+        if (!mounted && territory.Mount)
         {
             trip.MountStarted ??= Stopwatch.GetTimestamp();
             if (Stopwatch.GetElapsedTime(trip.MountStarted.Value) < TimeSpan.FromSeconds(12))
@@ -204,13 +220,27 @@ partial class WorkshopPlugin
 
                 return;
             }
-
-            fly = false;
         }
 
-        string? error = _workshopNavigation.Update(position, destination, out _, fly: fly);
+        bool fly = mounted && territory.TerritoryIntendedUse.RowId != CityTerritoryUse && GamePlayerState.Instance()->CanFly;
+        string? error = _workshopNavigation.Update(position, destination, out _,
+            canUseEndpoint: endpoint => Vector3.DistanceSquared(endpoint, destination) <= tolerance * tolerance,
+            fly: fly);
         if (error != null)
             FailVendorTravel(error);
+    }
+
+    private Vector3? FindVendorApproach(VendorTrip trip)
+    {
+        var vendor = _objectTable.Where(obj => obj.ObjectKind == ObjectKind.EventNpc && obj.BaseId == trip.Vendor.NpcId)
+            .MinBy(obj => Vector2.DistanceSquared(new(obj.Position.X, obj.Position.Z), new(trip.Marker.X, trip.Marker.Z)));
+        if (vendor == null)
+            return null;
+
+        var facing = new Vector3(MathF.Sin(vendor.Rotation), 0, MathF.Cos(vendor.Rotation));
+        Vector3 approach = vendor.Position + facing * VendorApproachDistance;
+        return _workshopNavigation.FindNearestGroundPoint(approach, 1, 2)
+            ?? _workshopNavigation.FindNearestGroundPoint(approach + facing * 1.5f, 1, 2);
     }
 
     private bool IsOnVendorMap(ItemVendorLocationIpc.Vendor vendor) =>
@@ -302,6 +332,7 @@ partial class WorkshopPlugin
         public bool SawTeleportActivity { get; set; }
         public long TeleportStarted { get; set; }
         public Vector3? Destination { get; set; }
+        public bool ApproachingNpc { get; set; }
         public long? MountStarted { get; set; }
         public long TryMountAt { get; set; }
 

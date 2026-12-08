@@ -34,6 +34,9 @@ internal sealed class WorkshopNavigation(IDalamudPluginInterface pluginInterface
 
     public Vector3? FindFloor(Vector3 location) => _floor.InvokeFunc(location with { Y = 1024 }, false, 5);
 
+    public Vector3? FindNearestGroundPoint(Vector3 location, float horizontalRange, float verticalRange) =>
+        _nearest.InvokeFunc(location, horizontalRange, verticalRange);
+
     public string? Update(Vector3 position, Vector3 destination, out bool canRetry,
         Func<Vector3, bool>? canUseEndpoint = null, bool fly = false)
     {
