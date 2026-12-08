@@ -26,9 +26,10 @@ partial class WorkshopPlugin
     private const uint CityTerritoryUse = 0;
     private const uint ResidentialDistrictUse = 13;
     private const uint MistTerritory = 339;
-    private const int MistRouteWard = 14;
-    private const int MistRoutePlot = 5;
+    private const float MistPlotArrivalRadius = 45;
     private const float WaypointArrivalDistance = 2;
+    // World X/Z at the front of Mist plot 5, shared by every ward.
+    private static readonly Vector2 MistPlotFiveEntrance = new(-123.68f, 13.83f);
     private static readonly Vector2[] MistSupplierWaypoints =
         [new(9.9f, 11.8f), new(10.8f, 11.8f), new(11.1f, 11.4f)];
     private readonly IAetheryteList _aetherytes;
@@ -218,21 +219,14 @@ partial class WorkshopPlugin
         trip.Marker = FindHousingVendorSpawn(territory, vendor.NpcId, position) ?? GetWorldMarker(vendor);
         Vector2 coordinates = MapUtil.WorldToMap(new Vector2(trip.Marker.X, trip.Marker.Z), map);
         trip.Vendor = vendor with { Map = map.RowId, X = coordinates.X, Y = coordinates.Y };
-        trip.UseMistSupplierWaypoints = IsMistSupplierRoute(territory.RowId);
+        trip.UseMistSupplierWaypoints = territory.RowId == MistTerritory &&
+            Vector2.DistanceSquared(new(position.X, position.Z), MistPlotFiveEntrance) <=
+            MistPlotArrivalRadius * MistPlotArrivalRadius;
         _itemVendors.ShowOnMap(trip.ItemId, trip.Vendor);
+        if (trip.UseMistSupplierWaypoints)
+            _chatGui.Print("[Workshoppa] Following the three Mist supplier waypoints.");
+
         return true;
-    }
-
-    private static unsafe bool IsMistSupplierRoute(uint territory)
-    {
-        if (territory != MistTerritory)
-            return false;
-
-        var estate = HousingManager.GetOwnedHouseId(EstateType.FreeCompanyEstate);
-        var housing = HousingManager.Instance();
-        return estate.TerritoryTypeId == MistTerritory && estate.WardIndex + 1 == MistRouteWard &&
-               estate.PlotIndex + 1 == MistRoutePlot && housing != null &&
-               housing->GetCurrentWard() + 1 == MistRouteWard && housing->GetCurrentDivision() == 1;
     }
 
     private void NavigateMistSupplierWaypoints(VendorTrip trip, Vector3 position)
@@ -247,6 +241,9 @@ partial class WorkshopPlugin
                 FailVendorTravel($"vnavmesh found no walkable ground near Mist waypoint ({waypoint.X:F1}, {waypoint.Y:F1}).");
                 return;
             }
+
+            _pluginLog.Information($"Mist supplier waypoint {trip.WaypointIndex + 1}/{MistSupplierWaypoints.Length} " +
+                                   $"({waypoint.X:F1}, {waypoint.Y:F1}) resolved to {trip.Destination.Value}.");
         }
 
         Vector3 destination = trip.Destination.Value;
