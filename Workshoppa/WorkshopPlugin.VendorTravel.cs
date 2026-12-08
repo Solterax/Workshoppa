@@ -30,8 +30,8 @@ partial class WorkshopPlugin
     private const float WaypointArrivalDistance = 2;
     // World X/Z at the front of Mist plot 5, shared by every ward.
     private static readonly Vector2 MistPlotFiveEntrance = new(-123.68f, 13.83f);
-    private static readonly Vector2[] MistSupplierWaypoints =
-        [new(9.9f, 11.8f), new(10.8f, 11.8f), new(11.1f, 11.4f)];
+    private static readonly (float X, float Y, float GroundHeight)[] MistSupplierWaypoints =
+        [(9.9f, 11.8f, 10.25f), (10.8f, 11.8f, 6.25f), (11.1f, 11.4f, 6.25f)];
     private readonly IAetheryteList _aetherytes;
     private VendorTrip? _vendorTrip;
 
@@ -181,13 +181,10 @@ partial class WorkshopPlugin
 
             if (!IsOnVendorMap(trip.Vendor))
                 FailVendorTravel($"You left {trip.Vendor.Name}'s map during vendor travel.");
+            else if (trip.UseMistSupplierWaypoints)
+                NavigateMistSupplierWaypoints(trip, player.Position);
             else if (_workshopNavigation.IsReady)
-            {
-                if (trip.UseMistSupplierWaypoints)
-                    NavigateMistSupplierWaypoints(trip, player.Position);
-                else
-                    NavigateToVendor(trip, player.Position);
-            }
+                NavigateToVendor(trip, player.Position);
         }
         catch (Exception exception)
         {
@@ -224,21 +221,34 @@ partial class WorkshopPlugin
             MistPlotArrivalRadius * MistPlotArrivalRadius;
         _itemVendors.ShowOnMap(trip.ItemId, trip.Vendor);
         if (trip.UseMistSupplierWaypoints)
+        {
+            trip.WaypointStarted = Stopwatch.GetTimestamp();
             _chatGui.Print("[Workshoppa] Following the three Mist supplier waypoints.");
+        }
 
         return true;
     }
 
     private void NavigateMistSupplierWaypoints(VendorTrip trip, Vector3 position)
     {
-        Vector2 waypoint = MistSupplierWaypoints[trip.WaypointIndex];
+        var waypoint = MistSupplierWaypoints[trip.WaypointIndex];
+        string waypointLabel = $"Mist waypoint ({waypoint.X:F1}, {waypoint.Y:F1})";
+        if (Stopwatch.GetElapsedTime(trip.WaypointStarted) > TimeSpan.FromSeconds(60))
+        {
+            FailVendorTravel($"{waypointLabel}: timed out waiting for vnavmesh to reach the waypoint.");
+            return;
+        }
+
+        if (IsWaitingForVendorMount(trip) || !_workshopNavigation.IsReady)
+            return;
+
         if (trip.Destination == null)
         {
             var marker = GetWorldMarker(trip.Vendor with { X = waypoint.X, Y = waypoint.Y });
-            trip.Destination = _workshopNavigation.FindNearestGroundPoint(marker with { Y = position.Y }, 4, 12);
+            trip.Destination = _workshopNavigation.FindNearestGroundPoint(marker with { Y = waypoint.GroundHeight }, 5, 3);
             if (trip.Destination == null)
             {
-                FailVendorTravel($"vnavmesh found no walkable ground near Mist waypoint ({waypoint.X:F1}, {waypoint.Y:F1}).");
+                FailVendorTravel($"{waypointLabel}: vnavmesh could not find the ground near the waypoint.");
                 return;
             }
 
@@ -252,18 +262,16 @@ partial class WorkshopPlugin
         {
             _workshopNavigation.Stop();
             trip.Destination = null;
+            trip.WaypointStarted = Stopwatch.GetTimestamp();
             if (++trip.WaypointIndex == MistSupplierWaypoints.Length)
                 StopVendorTravel();
             return;
         }
 
-        if (IsWaitingForVendorMount(trip))
-            return;
-
         string? error = _workshopNavigation.Update(position, destination, out _,
             canUseEndpoint: endpoint => Vector3.DistanceSquared(endpoint, destination) <= arrivalDistanceSquared);
         if (error != null)
-            FailVendorTravel($"Mist waypoint ({waypoint.X:F1}, {waypoint.Y:F1}): {error}");
+            FailVendorTravel($"{waypointLabel}: {error}");
     }
 
     private Vector3? FindHousingVendorSpawn(TerritoryType territory, uint npcId, Vector3 position)
@@ -467,6 +475,7 @@ partial class WorkshopPlugin
         public Vector3? Destination { get; set; }
         public bool UseMistSupplierWaypoints { get; set; }
         public int WaypointIndex { get; set; }
+        public long WaypointStarted { get; set; }
         public bool ApproachingNpc { get; set; }
         public long? MountStarted { get; set; }
         public long TryMountAt { get; set; }
