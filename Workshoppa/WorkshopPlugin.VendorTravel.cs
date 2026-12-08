@@ -6,7 +6,10 @@ using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.ClientState.Objects.Enums;
 using Dalamud.Game.Text.SeStringHandling.Payloads;
 using Dalamud.Plugin.Services;
+using Dalamud.Utility;
 using FFXIVClientStructs.FFXIV.Client.Game;
+using Lumina.Data.Files;
+using Lumina.Data.Parsing.Layer;
 using Lumina.Excel.Sheets;
 using Workshoppa.External;
 using Workshoppa.Windows;
@@ -21,23 +24,27 @@ partial class WorkshopPlugin
     private const float VendorApproachTolerance = 1.25f;
     private const uint MountRouletteAction = 9;
     private const uint CityTerritoryUse = 0;
+    private const uint ResidentialDistrictUse = 13;
     private readonly IAetheryteList _aetherytes;
     private VendorTrip? _vendorTrip;
 
     internal bool IsTravellingToVendor => _vendorTrip != null;
 
-    internal void RequestVendorTravel(uint itemId, ItemVendorLocationIpc.Vendor vendor)
+    internal static bool IsSubmersibleFrame(uint itemId) => itemId is >= 26508 and <= 26527;
+
+    internal bool RequestVendorTravel(uint itemId, ItemVendorLocationIpc.Vendor vendor)
     {
         if (_vendorTrip != null || !_configuration.TravelToMaterialVendors || !_clientState.IsLoggedIn)
-            return;
+            return false;
 
         if (CurrentStage != Stage.Stopped || _retainerTransfer.IsBusy || _condition[ConditionFlag.BoundByDuty])
         {
             _chatGui.PrintError("[Workshoppa] Finish the current activity before travelling to a material vendor.");
-            return;
+            return false;
         }
 
         _vendorTrip = new VendorTrip(itemId, vendor, _playerState.ContentId);
+        return true;
     }
 
     internal void StopVendorTravel()
@@ -73,7 +80,7 @@ partial class WorkshopPlugin
             if (Stopwatch.GetElapsedTime(trip.Started) > TimeSpan.FromMinutes(5))
             {
                 FailVendorTravel(trip.TeleportName is { } pending
-                    ? $"Timed out waiting for Lifestream to reach {trip.Vendor.Name}'s map ({trip.Vendor.Map}) via {pending}."
+                    ? $"Timed out waiting for Lifestream to finish /li {pending}."
                     : $"Timed out travelling to {trip.Vendor.Name}.");
                 return true;
             }
@@ -119,22 +126,22 @@ partial class WorkshopPlugin
                     return true;
                 }
 
-                string? aetheryte = FindVendorAetheryte(trip.Vendor, trip.Marker);
-                if (aetheryte == null)
+                string? teleport = trip.ViaFreeCompany ? "fc" : FindVendorAetheryte(trip.Vendor, trip.Marker);
+                if (teleport == null)
                 {
                     FailVendorTravel($"No unlocked aetheryte route was found for {trip.Vendor.Name}.");
                     return true;
                 }
 
                 trip.StartedOnVendorMap = IsOnVendorMap(trip.Vendor);
-                if (_lifestreamBusy?.HasFunction != true || !_commandManager.ProcessCommand($"/li {aetheryte}"))
+                if (_lifestreamBusy?.HasFunction != true || !_commandManager.ProcessCommand($"/li {teleport}"))
                 {
                     FailVendorTravel("Enable Lifestream to teleport to the material vendor.");
                     return true;
                 }
 
                 trip.RouteSelected = true;
-                trip.TeleportName = aetheryte;
+                trip.TeleportName = teleport;
                 trip.TeleportStarted = Stopwatch.GetTimestamp();
                 return true;
             }
@@ -143,11 +150,19 @@ partial class WorkshopPlugin
             {
                 bool busy = IsLifestreamBusy();
                 trip.SawTeleportActivity |= busy;
-                if (busy || !IsOnVendorMap(trip.Vendor))
+                if (busy)
                     return true;
 
-                // A teleport within the vendor map may keep the same map ID.
-                if (trip.StartedOnVendorMap && !trip.SawTeleportActivity)
+                if (trip.ViaFreeCompany)
+                {
+                    if (!SelectFreeCompanyVendor(trip, player.Position))
+                        return true;
+                }
+                else if (!IsOnVendorMap(trip.Vendor))
+                {
+                    return true;
+                }
+                else if (trip.StartedOnVendorMap && !trip.SawTeleportActivity)
                 {
                     if (Stopwatch.GetElapsedTime(trip.TeleportStarted) > TimeSpan.FromSeconds(15))
                         FailVendorTravel($"Lifestream did not start the teleport through {name}.");
@@ -171,6 +186,51 @@ partial class WorkshopPlugin
         return true;
     }
 
+    private bool SelectFreeCompanyVendor(VendorTrip trip, Vector3 position)
+    {
+        if (!trip.SawTeleportActivity ||
+            !_dataManager.GetExcelSheet<TerritoryType>().TryGetRow(_clientState.TerritoryType, out var territory) ||
+            territory.TerritoryIntendedUse.RowId != ResidentialDistrictUse ||
+            !_dataManager.GetExcelSheet<Map>().TryGetRow(_clientState.MapId, out var map))
+        {
+            if (Stopwatch.GetElapsedTime(trip.TeleportStarted) > TimeSpan.FromSeconds(15))
+                FailVendorTravel("Lifestream did not finish outside the free company estate. Check your /li fc settings.");
+            return false;
+        }
+
+        if (_itemVendors.FindVendorInTerritory(trip.ItemId, territory.RowId) is not { } vendor)
+        {
+            FailVendorTravel("Item Vendor Location could not find a submersible frame supplier in this housing district.");
+            return false;
+        }
+
+        trip.Marker = FindHousingVendorSpawn(territory, vendor.NpcId, position) ?? GetWorldMarker(vendor);
+        Vector2 coordinates = MapUtil.WorldToMap(new Vector2(trip.Marker.X, trip.Marker.Z), map);
+        trip.Vendor = vendor with { Map = map.RowId, X = coordinates.X, Y = coordinates.Y };
+        _itemVendors.ShowOnMap(trip.ItemId, trip.Vendor);
+        return true;
+    }
+
+    private Vector3? FindHousingVendorSpawn(TerritoryType territory, uint npcId, Vector3 position)
+    {
+        string background = territory.Bg.ExtractText();
+        int level = background.IndexOf("/level/", StringComparison.Ordinal);
+        if (level < 0 ||
+            _dataManager.GetFile<LgbFile>($"bg/{background[..(level + 1)]}level/planevent.lgb") is not { } events)
+            return null;
+
+        // The ward and subdivision can each have a copy of the supplier.
+        return events.Layers.SelectMany(layer => layer.InstanceObjects)
+            .Where(entry => entry.AssetType == LayerEntryType.EventNPC &&
+                            entry.Object is LayerCommon.ENPCInstanceObject npc && npc.ParentData.ParentData.BaseId == npcId)
+            .Select(entry =>
+            {
+                var location = entry.Transform.Translation;
+                return (Vector3?)new Vector3(location.X, location.Y, location.Z);
+            })
+            .MinBy(location => Vector3.DistanceSquared(location!.Value, position));
+    }
+
     private unsafe void NavigateToVendor(VendorTrip trip, Vector3 position)
     {
         if (!trip.ApproachingNpc && FindVendorApproach(trip) is { } approach)
@@ -184,7 +244,9 @@ partial class WorkshopPlugin
 
         if (trip.Destination == null)
         {
-            trip.Destination = _workshopNavigation.FindFloor(trip.Marker);
+            trip.Destination = trip.ViaFreeCompany
+                ? _workshopNavigation.FindNearestGroundPoint(trip.Marker, 3, 3) ?? _workshopNavigation.FindFloor(trip.Marker)
+                : _workshopNavigation.FindFloor(trip.Marker);
             if (trip.Destination == null)
             {
                 FailVendorTravel($"vnavmesh could not find a walkable point near {trip.Vendor.Name}'s map marker.");
@@ -318,12 +380,19 @@ partial class WorkshopPlugin
         return new((marker.X - 1024f) / scale - map.OffsetX, (marker.Y - 1024f) / scale - map.OffsetY);
     }
 
+    private static Vector3 GetWorldMarker(ItemVendorLocationIpc.Vendor vendor)
+    {
+        var link = new MapLinkPayload(vendor.Territory, vendor.Map, vendor.X, vendor.Y, 0);
+        return new Vector3(link.RawX / 1000f, 0, link.RawY / 1000f);
+    }
+
     private sealed class VendorTrip(uint itemId, ItemVendorLocationIpc.Vendor vendor, ulong contentId)
     {
         public uint ItemId { get; } = itemId;
         public ulong ContentId { get; } = contentId;
-        public ItemVendorLocationIpc.Vendor Vendor { get; } = vendor;
-        public Vector3 Marker { get; } = GetWorldMarker(vendor);
+        public bool ViaFreeCompany { get; } = IsSubmersibleFrame(itemId);
+        public ItemVendorLocationIpc.Vendor Vendor { get; set; } = vendor;
+        public Vector3 Marker { get; set; } = GetWorldMarker(vendor);
         public long Started { get; } = Stopwatch.GetTimestamp();
         public long RecheckAt { get; set; }
         public bool RouteSelected { get; set; }
@@ -335,11 +404,5 @@ partial class WorkshopPlugin
         public bool ApproachingNpc { get; set; }
         public long? MountStarted { get; set; }
         public long TryMountAt { get; set; }
-
-        private static Vector3 GetWorldMarker(ItemVendorLocationIpc.Vendor vendor)
-        {
-            var link = new MapLinkPayload(vendor.Territory, vendor.Map, vendor.X, vendor.Y, 0);
-            return new Vector3(link.RawX / 1000f, 0, link.RawY / 1000f);
-        }
     }
 }

@@ -62,7 +62,10 @@ internal sealed class ItemVendorLocationIpc(IDalamudPluginInterface pluginInterf
             gameGui.OpenMapWithMapLink(location);
     }
 
-    private Vendor? LookupVendor(uint itemId)
+    public Vendor? FindVendorInTerritory(uint itemId, uint territory) =>
+        IsAvailable ? LookupVendor(itemId, territory) : null;
+
+    private Vendor? LookupVendor(uint itemId, uint? requiredTerritory = null)
     {
         try
         {
@@ -76,6 +79,7 @@ internal sealed class ItemVendorLocationIpc(IDalamudPluginInterface pluginInterf
             {
                 // The vendor list IPC can return X in both coordinate fields.
                 if (_vendorLocation.InvokeFunc(npcId) is not { } location ||
+                    (requiredTerritory.HasValue && location.Territory != requiredTerritory.Value) ||
                     !territories.TryGetRow(location.Territory, out var territory) || !territory.Map.IsValid ||
                     !residents.TryGetRow(npcId, out var resident))
                     continue;

@@ -868,9 +868,9 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
                 : $"Click to show {vendor.Name} on the map and post the location in chat.");
             if (clicked)
             {
-                _itemVendors.ShowOnMap(ingredient.ItemId, vendor);
-                if (travel)
-                    _plugin.RequestVendorTravel(ingredient.ItemId, vendor);
+                bool travelling = travel && _plugin.RequestVendorTravel(ingredient.ItemId, vendor);
+                if (!travelling || !WorkshopPlugin.IsSubmersibleFrame(ingredient.ItemId))
+                    _itemVendors.ShowOnMap(ingredient.ItemId, vendor);
             }
         }
         else if (!_itemVendors.IsAvailable && _recipeTree.GetNpcPurchasePrice(ingredient.ItemId) > 0)

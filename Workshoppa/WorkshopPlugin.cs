@@ -42,6 +42,7 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
     private readonly RetainerTravelTiming _retainerTravelTiming;
     private readonly QueueCompletionNotification _queueNotification;
     private readonly ExternalPluginHandler _externalPluginHandler;
+    private readonly ItemVendorLocationIpc _itemVendors;
     private readonly RetainerTransfer _retainerTransfer;
     private readonly WorkshopCache _workshopCache;
     private readonly GameStrings _gameStrings;
@@ -87,10 +88,11 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
             _pluginInterface.SavePluginConfig(_configuration);
         _workshopCache = new WorkshopCache(dataManager, _pluginLog);
         _gameStrings = new(dataManager, _pluginLog);
+        _itemVendors = new ItemVendorLocationIpc(pluginInterface, dataManager, chatGui, gameGui, pluginLog);
 
         _mainWindow = new(this, _pluginInterface, _clientState, _objectTable, _configuration, _workshopCache,
             new IconCache(textureProvider), _chatGui, new RecipeTree(dataManager, _pluginLog), _retainerTransfer,
-            _craftTiming, _pluginLog, new ItemVendorLocationIpc(pluginInterface, dataManager, chatGui, gameGui, pluginLog));
+            _craftTiming, _pluginLog, _itemVendors);
         _windowSystem.AddWindow(_mainWindow);
         _configWindow = new(_pluginInterface, _configuration, _queueNotification, () => CurrentStage != Stage.Stopped,
             GetCurrentRetainerPreferences);
