@@ -25,6 +25,12 @@ partial class WorkshopPlugin
     private const uint MountRouletteAction = 9;
     private const uint CityTerritoryUse = 0;
     private const uint ResidentialDistrictUse = 13;
+    private const uint MistTerritory = 339;
+    private const int MistRouteWard = 14;
+    private const int MistRoutePlot = 5;
+    private const float WaypointArrivalDistance = 2;
+    private static readonly Vector2[] MistSupplierWaypoints =
+        [new(9.9f, 11.8f), new(10.8f, 11.8f), new(11.1f, 11.4f)];
     private readonly IAetheryteList _aetherytes;
     private VendorTrip? _vendorTrip;
 
@@ -175,7 +181,12 @@ partial class WorkshopPlugin
             if (!IsOnVendorMap(trip.Vendor))
                 FailVendorTravel($"You left {trip.Vendor.Name}'s map during vendor travel.");
             else if (_workshopNavigation.IsReady)
-                NavigateToVendor(trip, player.Position);
+            {
+                if (trip.UseMistSupplierWaypoints)
+                    NavigateMistSupplierWaypoints(trip, player.Position);
+                else
+                    NavigateToVendor(trip, player.Position);
+            }
         }
         catch (Exception exception)
         {
@@ -207,8 +218,55 @@ partial class WorkshopPlugin
         trip.Marker = FindHousingVendorSpawn(territory, vendor.NpcId, position) ?? GetWorldMarker(vendor);
         Vector2 coordinates = MapUtil.WorldToMap(new Vector2(trip.Marker.X, trip.Marker.Z), map);
         trip.Vendor = vendor with { Map = map.RowId, X = coordinates.X, Y = coordinates.Y };
+        trip.UseMistSupplierWaypoints = IsMistSupplierRoute(territory.RowId);
         _itemVendors.ShowOnMap(trip.ItemId, trip.Vendor);
         return true;
+    }
+
+    private static unsafe bool IsMistSupplierRoute(uint territory)
+    {
+        if (territory != MistTerritory)
+            return false;
+
+        var estate = HousingManager.GetOwnedHouseId(EstateType.FreeCompanyEstate);
+        var housing = HousingManager.Instance();
+        return estate.TerritoryTypeId == MistTerritory && estate.WardIndex + 1 == MistRouteWard &&
+               estate.PlotIndex + 1 == MistRoutePlot && housing != null &&
+               housing->GetCurrentWard() + 1 == MistRouteWard && housing->GetCurrentDivision() == 1;
+    }
+
+    private void NavigateMistSupplierWaypoints(VendorTrip trip, Vector3 position)
+    {
+        Vector2 waypoint = MistSupplierWaypoints[trip.WaypointIndex];
+        if (trip.Destination == null)
+        {
+            var marker = GetWorldMarker(trip.Vendor with { X = waypoint.X, Y = waypoint.Y });
+            trip.Destination = _workshopNavigation.FindNearestGroundPoint(marker with { Y = position.Y }, 4, 12);
+            if (trip.Destination == null)
+            {
+                FailVendorTravel($"vnavmesh found no walkable ground near Mist waypoint ({waypoint.X:F1}, {waypoint.Y:F1}).");
+                return;
+            }
+        }
+
+        Vector3 destination = trip.Destination.Value;
+        const float arrivalDistanceSquared = WaypointArrivalDistance * WaypointArrivalDistance;
+        if (Vector3.DistanceSquared(position, destination) <= arrivalDistanceSquared)
+        {
+            _workshopNavigation.Stop();
+            trip.Destination = null;
+            if (++trip.WaypointIndex == MistSupplierWaypoints.Length)
+                StopVendorTravel();
+            return;
+        }
+
+        if (IsWaitingForVendorMount(trip))
+            return;
+
+        string? error = _workshopNavigation.Update(position, destination, out _,
+            canUseEndpoint: endpoint => Vector3.DistanceSquared(endpoint, destination) <= arrivalDistanceSquared);
+        if (error != null)
+            FailVendorTravel($"Mist waypoint ({waypoint.X:F1}, {waypoint.Y:F1}): {error}");
     }
 
     private Vector3? FindHousingVendorSpawn(TerritoryType territory, uint npcId, Vector3 position)
@@ -265,31 +323,40 @@ partial class WorkshopPlugin
             return;
         }
 
-        bool mounted = _condition[ConditionFlag.Mounted];
+        if (IsWaitingForVendorMount(trip))
+            return;
+
         var territory = _dataManager.GetExcelSheet<TerritoryType>().GetRow(trip.Vendor.Territory);
-        if (!mounted && territory.Mount)
-        {
-            trip.MountStarted ??= Stopwatch.GetTimestamp();
-            if (Stopwatch.GetElapsedTime(trip.MountStarted.Value) < TimeSpan.FromSeconds(12))
-            {
-                var actions = ActionManager.Instance();
-                if (Environment.TickCount64 >= trip.TryMountAt && !_condition[ConditionFlag.Casting] &&
-                    actions->GetActionStatus(ActionType.GeneralAction, MountRouletteAction) == 0)
-                {
-                    trip.TryMountAt = Environment.TickCount64 + 2000;
-                    actions->UseAction(ActionType.GeneralAction, MountRouletteAction);
-                }
-
-                return;
-            }
-        }
-
-        bool fly = mounted && territory.TerritoryIntendedUse.RowId != CityTerritoryUse && GamePlayerState.Instance()->CanFly;
+        bool fly = _condition[ConditionFlag.Mounted] && territory.TerritoryIntendedUse.RowId != CityTerritoryUse &&
+                   GamePlayerState.Instance()->CanFly;
         string? error = _workshopNavigation.Update(position, destination, out _,
             canUseEndpoint: endpoint => Vector3.DistanceSquared(endpoint, destination) <= tolerance * tolerance,
             fly: fly);
         if (error != null)
             FailVendorTravel(error);
+    }
+
+    private unsafe bool IsWaitingForVendorMount(VendorTrip trip)
+    {
+        if (_condition[ConditionFlag.Mounted] ||
+            !_dataManager.GetExcelSheet<TerritoryType>().GetRow(trip.Vendor.Territory).Mount)
+            return false;
+
+        trip.MountStarted ??= Stopwatch.GetTimestamp();
+        if (Stopwatch.GetElapsedTime(trip.MountStarted.Value) >= TimeSpan.FromSeconds(12))
+            return false;
+
+        if (Environment.TickCount64 >= trip.TryMountAt && !_condition[ConditionFlag.Casting])
+        {
+            var actions = ActionManager.Instance();
+            if (actions->GetActionStatus(ActionType.GeneralAction, MountRouletteAction) == 0)
+            {
+                trip.TryMountAt = Environment.TickCount64 + 2000;
+                actions->UseAction(ActionType.GeneralAction, MountRouletteAction);
+            }
+        }
+
+        return true;
     }
 
     private Vector3? FindVendorApproach(VendorTrip trip)
@@ -401,6 +468,8 @@ partial class WorkshopPlugin
         public bool SawTeleportActivity { get; set; }
         public long TeleportStarted { get; set; }
         public Vector3? Destination { get; set; }
+        public bool UseMistSupplierWaypoints { get; set; }
+        public int WaypointIndex { get; set; }
         public bool ApproachingNpc { get; set; }
         public long? MountStarted { get; set; }
         public long TryMountAt { get; set; }
