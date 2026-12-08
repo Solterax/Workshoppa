@@ -31,7 +31,7 @@ partial class WorkshopPlugin
     // World X/Z at the front of Mist plot 5, shared by every ward.
     private static readonly Vector2 MistPlotFiveEntrance = new(-123.68f, 13.83f);
     private static readonly (float X, float Y, float GroundHeight)[] MistSupplierWaypoints =
-        [(9.9f, 11.8f, 10.25f), (10.8f, 11.8f, 6.25f), (11.1f, 11.4f, 6.25f)];
+        [(9.9f, 11.8f, 10.25f), (10.8f, 11.9f, 6.25f), (11.1f, 11.4f, 6.25f)];
     private readonly IAetheryteList _aetherytes;
     private VendorTrip? _vendorTrip;
 
