@@ -23,6 +23,7 @@ partial class WorkshopPlugin
     private const float VendorApproachDistance = 2.5f;
     private const float VendorApproachTolerance = 1.25f;
     private const uint MountRouletteAction = 9;
+    private const uint DismountAction = 23;
     private const uint CityTerritoryUse = 0;
     private const uint ResidentialDistrictUse = 13;
     private const uint MistTerritory = 339;
@@ -181,6 +182,8 @@ partial class WorkshopPlugin
 
             if (!IsOnVendorMap(trip.Vendor))
                 FailVendorTravel($"You left {trip.Vendor.Name}'s map during vendor travel.");
+            else if (trip.ArrivedAt != null)
+                FinishVendorArrival(trip);
             else if (trip.UseMistSupplierWaypoints)
                 NavigateMistSupplierWaypoints(trip, player.Position);
             else if (_workshopNavigation.IsReady)
@@ -260,11 +263,15 @@ partial class WorkshopPlugin
         const float arrivalDistanceSquared = WaypointArrivalDistance * WaypointArrivalDistance;
         if (Vector3.DistanceSquared(position, destination) <= arrivalDistanceSquared)
         {
+            if (++trip.WaypointIndex == MistSupplierWaypoints.Length)
+            {
+                FinishVendorArrival(trip);
+                return;
+            }
+
             _workshopNavigation.Stop();
             trip.Destination = null;
             trip.WaypointStarted = Stopwatch.GetTimestamp();
-            if (++trip.WaypointIndex == MistSupplierWaypoints.Length)
-                StopVendorTravel();
             return;
         }
 
@@ -322,7 +329,7 @@ partial class WorkshopPlugin
         if (Vector3.DistanceSquared(position, destination) <= tolerance * tolerance)
         {
             if (trip.ApproachingNpc)
-                StopVendorTravel();
+                FinishVendorArrival(trip);
             else
                 FailVendorTravel($"Could not find a walkable spot in front of {trip.Vendor.Name}.");
             return;
@@ -339,6 +346,36 @@ partial class WorkshopPlugin
             fly: fly);
         if (error != null)
             FailVendorTravel(error);
+    }
+
+    private unsafe void FinishVendorArrival(VendorTrip trip)
+    {
+        if (trip.ArrivedAt == null)
+        {
+            _workshopNavigation.Stop();
+            trip.Destination = null;
+            trip.ArrivedAt = Stopwatch.GetTimestamp();
+        }
+
+        if (!_condition[ConditionFlag.Mounted])
+        {
+            StopVendorTravel();
+            return;
+        }
+
+        if (Stopwatch.GetElapsedTime(trip.ArrivedAt.Value) >= TimeSpan.FromSeconds(10))
+        {
+            FailVendorTravel($"Arrived at {trip.Vendor.Name}, but could not dismount.");
+            return;
+        }
+
+        if (Environment.TickCount64 < trip.TryDismountAt)
+            return;
+
+        trip.TryDismountAt = Environment.TickCount64 + 1000;
+        var actions = ActionManager.Instance();
+        if (actions->GetActionStatus(ActionType.GeneralAction, DismountAction) == 0)
+            actions->UseAction(ActionType.GeneralAction, DismountAction);
     }
 
     private unsafe bool IsWaitingForVendorMount(VendorTrip trip)
@@ -477,6 +514,8 @@ partial class WorkshopPlugin
         public int WaypointIndex { get; set; }
         public long WaypointStarted { get; set; }
         public bool ApproachingNpc { get; set; }
+        public long? ArrivedAt { get; set; }
+        public long TryDismountAt { get; set; }
         public long? MountStarted { get; set; }
         public long TryMountAt { get; set; }
     }
