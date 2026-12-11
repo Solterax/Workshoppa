@@ -43,10 +43,8 @@ internal sealed class WithdrawWindow : LWindow
         Status = reason;
         if (updateQueue)
         {
-            var remaining = report.ToDictionary(row => row.ItemId, row => row.Missing);
-            foreach (var part in _queue)
-                part.TotalQuantity = remaining[part.ItemId];
-            _queue.RemoveAll(item => item.TotalQuantity == 0);
+            var fulfilled = report.Where(row => row.Missing == 0).Select(row => row.ItemId).ToHashSet();
+            _queue.RemoveAll(item => fulfilled.Contains(item.ItemId));
         }
 
         IsOpenAndUncollapsed = true;
@@ -54,7 +52,7 @@ internal sealed class WithdrawWindow : LWindow
 
     public override void DrawContent()
     {
-        ImGui.TextWrapped("Queue submarine parts, then start near a summoning bell.");
+        ImGui.TextWrapped("Enter the total you want in your bags, then start near a summoning bell.");
 
         bool active = _plugin.IsWithdrawingParts;
         ImGui.BeginDisabled(active);
@@ -69,6 +67,8 @@ internal sealed class WithdrawWindow : LWindow
             int quantity = part.TotalQuantity;
             if (ImGui.InputInt("##Quantity", ref quantity))
                 part.TotalQuantity = Math.Clamp(quantity, 1, Configuration.MaximumAutomaticBatchSize);
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip("Target quantity in your inventory.");
             ImGui.SameLine();
             ImGui.TextWrapped(part.Name);
             ImGui.PopID();
@@ -178,11 +178,12 @@ internal sealed class WithdrawWindow : LWindow
     {
         ImGui.Separator();
         ImGui.TextUnformatted("Withdrawal report");
-        if (!ImGui.BeginTable("##WithdrawalReport", 3, ImGuiTableFlags.RowBg))
+        if (!ImGui.BeginTable("##WithdrawalReport", 4, ImGuiTableFlags.RowBg))
             return;
 
         ImGui.TableSetupColumn("Submarine part", ImGuiTableColumnFlags.WidthStretch);
         ImGui.TableSetupColumn("Withdrawn", ImGuiTableColumnFlags.WidthFixed);
+        ImGui.TableSetupColumn("In bags", ImGuiTableColumnFlags.WidthFixed);
         ImGui.TableSetupColumn("Missing", ImGuiTableColumnFlags.WidthFixed);
         ImGui.TableHeadersRow();
         foreach (var result in report)
@@ -193,6 +194,8 @@ internal sealed class WithdrawWindow : LWindow
             ImGui.TableSetColumnIndex(1);
             ImGui.TextUnformatted($"{result.Withdrawn:N0}");
             ImGui.TableSetColumnIndex(2);
+            ImGui.TextUnformatted($"{result.InBags:N0}");
+            ImGui.TableSetColumnIndex(3);
             ImGui.TextUnformatted($"{result.Missing:N0}");
         }
         ImGui.EndTable();

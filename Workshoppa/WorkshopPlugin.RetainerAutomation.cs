@@ -470,7 +470,7 @@ partial class WorkshopPlugin
             return;
 
         trip.RetainerId = retainerId;
-        _retainerTransfer.Start(action.Kind, trip.Withdrawal?.GetRemaining() ?? action.Materials, action.DepositItems);
+        _retainerTransfer.Start(action.Kind, trip.Withdrawal?.Targets ?? action.Materials, action.DepositItems);
         trip.GoTo(TripStep.Transfer);
     }
 
@@ -487,6 +487,7 @@ partial class WorkshopPlugin
         if (trip.Withdrawal is { } withdrawal)
         {
             withdrawal.Record(_retainerTransfer.WithdrawnParts);
+            withdrawal.RefreshInventory(RetainerTransfer.CountInInventory);
             trip.Actions.Dequeue();
             if (withdrawal.IsComplete)
                 trip.Actions.Clear();

@@ -28,6 +28,20 @@ partial class WorkshopPlugin
             return;
         }
 
+        if (!RetainerTransfer.PlayerInventoryReady)
+        {
+            _withdrawWindow.Status = "Your inventory is still loading. Try again when it's ready.";
+            return;
+        }
+
+        var withdrawal = new PartsWithdrawal(requested);
+        withdrawal.RefreshInventory(RetainerTransfer.CountInInventory);
+        if (withdrawal.IsComplete)
+        {
+            _withdrawWindow.ShowReport(withdrawal.GetReport(), "You already have the requested parts in your bags.", true);
+            return;
+        }
+
         var list = GetVisibleInventoryCycleAddon("RetainerList");
         bool listOpen = list != null && LAddon.IsAddonReady(list) &&
                         GetVisibleInventoryCycleAddon("SelectString") == null && !_retainerTransfer.IsOpen;
@@ -39,7 +53,7 @@ partial class WorkshopPlugin
 
         var trip = new RetainerTrip(TripReason.WithdrawParts)
         {
-            Withdrawal = new PartsWithdrawal(requested),
+            Withdrawal = withdrawal,
             WithdrawalTerritory = _clientState.TerritoryType,
             WithdrawalCharacter = _playerState.ContentId,
             WithdrawalListAlreadyOpen = listOpen,
@@ -77,14 +91,20 @@ partial class WorkshopPlugin
 
     private void FinishPartsWithdrawal(RetainerTrip trip, string? reason = null)
     {
-        var report = trip.Withdrawal!.GetReport();
+        bool sameCharacter = _clientState.IsLoggedIn && trip.WithdrawalCharacter == _playerState.ContentId;
+        var withdrawal = trip.Withdrawal!;
+        if (sameCharacter && RetainerTransfer.PlayerInventoryReady && !_condition[ConditionFlag.BetweenAreas] &&
+            !_condition[ConditionFlag.BetweenAreas51])
+            withdrawal.RefreshInventory(RetainerTransfer.CountInInventory);
+
+        var report = withdrawal.GetReport();
         EndRetainerTrip();
         CurrentStage = Stage.Stopped;
         _mainWindow.State = MainWindow.ButtonState.None;
         _continueAt = DateTime.MinValue;
         WaitingForWorkshopVisitors = false;
         _workshopEmptySince = null;
-        _withdrawWindow.ShowReport(report, reason, trip.WithdrawalCharacter == _playerState.ContentId);
+        _withdrawWindow.ShowReport(report, reason, sameCharacter);
         if (_clientState.IsLoggedIn)
             _chatGui.Print("[Workshoppa] See the Withdraw window for the withdrawal report.");
     }

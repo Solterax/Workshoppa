@@ -47,7 +47,8 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
 
     public bool IsOpen => GetSession() != default;
     public ulong OpenRetainerId => GetSession().RetainerId;
-    public static bool InventoriesReady => PlayerPages.All(IsLoaded) && RetainerPages.All(IsLoaded);
+    public static bool PlayerInventoryReady => PlayerPages.All(IsLoaded);
+    public static bool InventoriesReady => PlayerInventoryReady && RetainerPages.All(IsLoaded);
     public bool IsBusy => _session != default;
     public bool FinishedNormally { get; private set; }
     public string Status { get; private set; } = string.Empty;
@@ -350,8 +351,7 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
         return (count, capacity);
     }
 
-    private int GetShortfall(uint itemId) => Math.Max(0, _required.GetValueOrDefault(itemId) -
-        (_kind == TransferKind.WithdrawSubmarineParts ? _withdrawnParts.GetValueOrDefault(itemId) : CountInInventory(itemId)));
+    private int GetShortfall(uint itemId) => Math.Max(0, _required.GetValueOrDefault(itemId) - CountInInventory(itemId));
 
     public static int CountInInventory(uint itemId)
     {

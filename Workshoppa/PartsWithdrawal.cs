@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Workshoppa.GameData;
@@ -7,29 +8,32 @@ namespace Workshoppa;
 internal sealed class PartsWithdrawal(IReadOnlyList<Ingredient> requested)
 {
     private readonly Dictionary<uint, int> _withdrawn = new();
+    private readonly Dictionary<uint, int> _inBags = new();
 
-    public bool IsComplete => requested.All(item => Remaining(item) == 0);
+    public IReadOnlyList<Ingredient> Targets => requested;
+    public bool IsComplete => Targets.All(item => _inBags.GetValueOrDefault(item.ItemId) >= item.TotalQuantity);
+
+    public void RefreshInventory(Func<uint, int> countInInventory)
+    {
+        foreach (var item in Targets)
+            _inBags[item.ItemId] = countInInventory(item.ItemId);
+    }
 
     public void Record(IReadOnlyDictionary<uint, int> amounts)
     {
         foreach (var (itemId, amount) in amounts)
+        {
             _withdrawn[itemId] = _withdrawn.GetValueOrDefault(itemId) + amount;
+            _inBags[itemId] = _inBags.GetValueOrDefault(itemId) + amount;
+        }
     }
 
-    public Ingredient[] GetRemaining() => requested.Where(item => Remaining(item) > 0)
-        .Select(item => new Ingredient
-        {
-            ItemId = item.ItemId,
-            Name = item.Name,
-            IconId = item.IconId,
-            Type = item.Type,
-            TotalQuantity = Remaining(item),
-        }).ToArray();
+    public Result[] GetReport() => Targets.Select(item =>
+    {
+        int inBags = _inBags.GetValueOrDefault(item.ItemId);
+        return new Result(item.ItemId, item.Name, _withdrawn.GetValueOrDefault(item.ItemId), inBags,
+            Math.Max(0, item.TotalQuantity - inBags));
+    }).ToArray();
 
-    public Result[] GetReport() => requested.Select(item => new Result(item.ItemId, item.Name, item.TotalQuantity - Remaining(item),
-        Remaining(item))).ToArray();
-
-    private int Remaining(Ingredient item) => item.TotalQuantity - _withdrawn.GetValueOrDefault(item.ItemId);
-
-    internal sealed record Result(uint ItemId, string Name, int Withdrawn, int Missing);
+    internal sealed record Result(uint ItemId, string Name, int Withdrawn, int InBags, int Missing);
 }
