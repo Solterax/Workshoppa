@@ -2,8 +2,6 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
-using System.Text;
-using System.Text.RegularExpressions;
 using Dalamud.Bindings.ImGui;
 using Dalamud.Interface;
 using Dalamud.Interface.Colors;
@@ -23,8 +21,6 @@ namespace Workshoppa.Windows;
 // FIXME The close button doesn't work near the workshop, either hide it or make it work
 internal sealed class MainWindow : LWindow, IPersistableWindowConfig
 {
-    private static readonly Regex CountAndName = new(@"^(\d{1,5})x?\s+(.*)$", RegexOptions.Compiled);
-
     private readonly WorkshopPlugin _plugin;
     private readonly IDalamudPluginInterface _pluginInterface;
     private readonly IClientState _clientState;
@@ -501,18 +497,17 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
             List<Configuration.QueuedItem> fromClipboardItems = new();
             try
             {
-                string? clipboardText = GetClipboardText();
+                string? clipboardText = QueueClipboard.GetText();
                 if (!string.IsNullOrWhiteSpace(clipboardText))
                 {
                     foreach (var clipboardLine in clipboardText.ReplaceLineEndings().Split(Environment.NewLine))
                     {
-                        var match = CountAndName.Match(clipboardLine);
-                        if (!match.Success)
+                        if (!QueueClipboard.TryParseLine(clipboardLine, out int quantity, out string name))
                             continue;
 
                         var craft = _workshopCache.Crafts.FirstOrDefault(x =>
-                            x.Name.Equals(match.Groups[2].Value, StringComparison.OrdinalIgnoreCase));
-                        if (craft != null && int.TryParse(match.Groups[1].Value, out int quantity))
+                            x.Name.Equals(name, StringComparison.OrdinalIgnoreCase));
+                        if (craft != null)
                         {
                             fromClipboardItems.Add(new Configuration.QueuedItem
                             {
@@ -624,21 +619,6 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
 
             ImGui.EndMenu();
         }
-    }
-
-    /// <summary>
-    /// The default implementation for <see cref="ImGui.GetClipboardText"/> throws an NullReferenceException if the clipboard is empty, maybe also if it doesn't contain text.
-    /// </summary>
-    private unsafe string? GetClipboardText()
-    {
-        byte* ptr = ImGuiNative.GetClipboardText();
-        if (ptr == null)
-            return null;
-
-        int byteCount = 0;
-        while (ptr[byteCount] != 0)
-            ++byteCount;
-        return Encoding.UTF8.GetString(ptr, byteCount);
     }
 
     private void Save()

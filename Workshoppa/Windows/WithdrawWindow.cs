@@ -76,6 +76,10 @@ internal sealed class WithdrawWindow : LWindow
 
         if (remove != null)
             _queue.Remove(remove);
+        if (ImGui.Button("Import from clipboard"))
+            ImportClipboard();
+        if (ImGui.IsItemHovered())
+            ImGui.SetTooltip("One part per line, for example 32x Shark-class Stern. Adds to the current queue.");
         DrawPartPicker();
         ImGui.EndDisabled();
 
@@ -116,15 +120,58 @@ internal sealed class WithdrawWindow : LWindow
 
             if (ImGui.Selectable($"{part.Name}##{part.ItemId}"))
             {
-                _queue.Add(new Ingredient
-                {
-                    ItemId = part.ItemId, Name = part.Name, IconId = part.IconId, Type = part.Type, TotalQuantity = 1,
-                });
+                AddQuantity(part, 1);
                 _search = string.Empty;
             }
         }
 
         ImGui.EndCombo();
+    }
+
+    private void ImportClipboard()
+    {
+        string? clipboard = QueueClipboard.GetText();
+        if (string.IsNullOrWhiteSpace(clipboard))
+        {
+            Status = "The clipboard does not contain a withdrawal list.";
+            return;
+        }
+
+        int imported = 0;
+        int skipped = 0;
+        foreach (string line in clipboard.ReplaceLineEndings().Split(Environment.NewLine,
+                     StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+        {
+            if (QueueClipboard.TryParseLine(line, out int quantity, out string name) && quantity > 0 &&
+                _parts.Value.FirstOrDefault(part => part.Name.Equals(name, StringComparison.OrdinalIgnoreCase)) is { } part &&
+                AddQuantity(part, quantity))
+                imported++;
+            else
+                skipped++;
+        }
+
+        Status = $"Imported {imported:N0} line(s)." +
+                 (skipped > 0 ? $" Skipped {skipped:N0} with an invalid part name or quantity." : string.Empty);
+    }
+
+    private bool AddQuantity(Ingredient part, int quantity)
+    {
+        var queued = _queue.FirstOrDefault(item => item.ItemId == part.ItemId);
+        if (queued != null)
+        {
+            if (quantity > Configuration.MaximumAutomaticBatchSize - queued.TotalQuantity)
+                return false;
+            queued.TotalQuantity += quantity;
+        }
+        else
+        {
+            _queue.Add(new Ingredient
+            {
+                ItemId = part.ItemId, Name = part.Name, IconId = part.IconId, Type = part.Type, TotalQuantity = quantity,
+            });
+        }
+
+        return true;
     }
 
     private static void DrawReport(IReadOnlyList<PartsWithdrawal.Result> report)
