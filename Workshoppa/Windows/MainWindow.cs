@@ -96,6 +96,9 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
             DrawClipboardMenu();
             ImGui.EndDisabled();
 
+            if (ImGui.MenuItem("Withdraw"))
+                _plugin.ToggleWithdrawWindow();
+
             if (ImGui.MenuItem("Config"))
                 _plugin.ToggleConfigWindow();
 

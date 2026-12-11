@@ -42,13 +42,13 @@ partial class WorkshopPlugin
 
     internal string? RetainerTripStatus => _retainerTrip is { } trip ? trip.Step switch
     {
-        TripStep.ClearStation => "Closing the fabrication station.",
+        TripStep.ClearStation => trip.Withdrawal != null ? "Preparing withdrawal." : "Closing the fabrication station.",
         TripStep.OpenPlayerInventory or TripStep.SortPlayerInventory or TripStep.CloseSortedInventory or
             TripStep.WaitForSortedInventoryClosed => "Sorting your inventory before depositing.",
         TripStep.FindBell => "Walking to the summoning bell.",
         TripStep.OpenInventory => "Selecting Entrust or withdraw items.",
         TripStep.StartTransfer => "Waiting for the selected retainer's inventory.",
-        TripStep.Return => "Returning to the fabrication station.",
+        TripStep.Return => trip.Withdrawal != null ? "Finishing withdrawal." : "Returning to the fabrication station.",
         TripStep.Transfer => _retainerTransfer.Status,
         _ => trip.Actions.TryPeek(out var action) ? $"Using retainer {action.Retainer}." : "Leaving the summoning bell.",
     } : CurrentStage == Stage.TravelToWorkshop ? "Travelling to the Company Workshop." : null;
@@ -228,16 +228,36 @@ partial class WorkshopPlugin
 
     private unsafe void UpdateRetainerTrip(RetainerTrip trip)
     {
-        if (!CanResumeRetainerTrip || _condition[ConditionFlag.BetweenAreas] ||
+        if (trip.WithdrawalStopReason is { } stopReason)
+        {
+            if (trip.Step == TripStep.Transfer)
+            {
+                if (_retainerTransfer.IsBusy)
+                    return;
+                trip.Withdrawal!.Record(_retainerTransfer.WithdrawnParts);
+            }
+
+            FinishPartsWithdrawal(trip, stopReason);
+            return;
+        }
+
+        bool validLocation = trip.Withdrawal == null ? CanResumeRetainerTrip :
+            _clientState.IsLoggedIn && _clientState.TerritoryType == trip.WithdrawalTerritory &&
+            _playerState.ContentId == trip.WithdrawalCharacter;
+        if (!validLocation || _condition[ConditionFlag.BetweenAreas] ||
             _condition[ConditionFlag.BetweenAreas51])
         {
-            FailCraft("Retainer automation was interrupted by a zone change. Return to the workshop and resume.");
+            FailCraft(trip.Withdrawal == null
+                ? "Retainer automation was interrupted by a zone change. Return to the workshop and resume."
+                : "Withdrawal was interrupted by a zone or character change.");
             return;
         }
 
         if (Stopwatch.GetElapsedTime(trip.StepStarted) > trip.Timeout)
         {
-            FailCraft($"Retainer automation timed out during: {RetainerTripStatus} Check the game and resume.");
+            FailCraft(trip.Withdrawal == null
+                ? $"Retainer automation timed out during: {RetainerTripStatus} Check the game and resume."
+                : $"Withdrawal timed out. {RetainerTripStatus}");
             return;
         }
 
@@ -247,6 +267,13 @@ partial class WorkshopPlugin
         switch (trip.Step)
         {
             case TripStep.ClearStation:
+                if (trip.Withdrawal != null)
+                {
+                    if (TrySuppressAutoRetainer(trip))
+                        trip.GoTo(trip.WithdrawalListAlreadyOpen ? TripStep.SelectRetainer : TripStep.FindBell);
+                    break;
+                }
+
                 if (_condition[ConditionFlag.OccupiedSummoningBell])
                 {
                     FailCraft("Close the summoning bell windows before resuming Workshoppa.");
@@ -282,7 +309,8 @@ partial class WorkshopPlugin
                 var bell = FindSummoningBell(player.Position);
                 if (bell == null)
                 {
-                    FailCraft("No summoning bell was found in this Company Workshop.");
+                    FailCraft(trip.Withdrawal == null ? "No summoning bell was found in this Company Workshop."
+                        : "No summoning bell was found nearby.");
                     break;
                 }
                 if (Vector3.Distance(player.Position, bell.Position) <= 2.7f)
@@ -294,6 +322,11 @@ partial class WorkshopPlugin
                 }
                 else
                 {
+                    if (trip.Withdrawal != null && !_workshopNavigation.IsAvailable)
+                    {
+                        FailCraft("Move within reach of the summoning bell or enable vnavmesh.");
+                        break;
+                    }
                     if (trip.CountsTowardRemainingTime)
                         _retainerTravelTiming.Start(RetainerTravelTiming.Direction.ToBell);
                     if (_workshopNavigation.Update(player.Position, bell.Position, out _) is { } bellError)
@@ -314,8 +347,20 @@ partial class WorkshopPlugin
                 if (!_condition[ConditionFlag.OccupiedSummoningBell] || listAddon == null || !LAddon.IsAddonReady(listAddon) ||
                     GetVisibleInventoryCycleAddon("SelectString") != null || listAddon->AtkValues == null)
                     break;
-                var name = trip.Actions.Peek().Retainer;
                 var values = new ReadOnlySpan<AtkValue>(listAddon->AtkValues, listAddon->AtkValuesCount);
+                if (trip.Withdrawal != null && !trip.WithdrawalRosterLoaded)
+                {
+                    if (!LoadWithdrawalRetainers(trip, values))
+                        break;
+
+                    if (trip.Actions.Count == 0)
+                    {
+                        trip.GoTo(TripStep.CloseBell);
+                        break;
+                    }
+                }
+
+                var name = trip.Actions.Peek().Retainer;
                 if (RetainerListSelection.FindIndex(values, name, out bool hasEntries) is { } index)
                 {
                     RetainerListSelection.Select(listAddon, index);
@@ -361,7 +406,10 @@ partial class WorkshopPlugin
             case TripStep.Return:
                 if (_condition[ConditionFlag.OccupiedSummoningBell] || _condition[ConditionFlag.OccupiedInEvent])
                     break;
-                ReturnToFabricationStation(trip, player.Position);
+                if (trip.Withdrawal != null)
+                    FinishPartsWithdrawal(trip);
+                else
+                    ReturnToFabricationStation(trip, player.Position);
                 break;
         }
     }
@@ -422,7 +470,7 @@ partial class WorkshopPlugin
             return;
 
         trip.RetainerId = retainerId;
-        _retainerTransfer.Start(action.Kind, action.Materials, action.DepositItems);
+        _retainerTransfer.Start(action.Kind, trip.Withdrawal?.GetRemaining() ?? action.Materials, action.DepositItems);
         trip.GoTo(TripStep.Transfer);
     }
 
@@ -433,6 +481,16 @@ partial class WorkshopPlugin
             !RetainerTransfer.InventoriesReady)
         {
             FailCraft($"The transfer with {action.Retainer} stopped. {_retainerTransfer.Status}");
+            return;
+        }
+
+        if (trip.Withdrawal is { } withdrawal)
+        {
+            withdrawal.Record(_retainerTransfer.WithdrawnParts);
+            trip.Actions.Dequeue();
+            if (withdrawal.IsComplete)
+                trip.Actions.Clear();
+            LeaveRetainerInventory(trip);
             return;
         }
 
@@ -483,6 +541,12 @@ partial class WorkshopPlugin
     {
         var action = trip.Actions.Dequeue();
         _pluginLog.Information($"Retainer \"{action.Retainer}\" is unavailable.");
+        if (trip.Withdrawal != null)
+        {
+            trip.GoTo(trip.Actions.Count == 0 ? TripStep.CloseBell : TripStep.SelectRetainer);
+            return;
+        }
+
         if (!HasNextRetainerFor(trip, action) && trip.LastCompletedTransferKind != action.Kind)
         {
             FailCraft($"No configured retainer was available for {RetainerActionDescription(action.Kind)}. Check the names and resume.");
@@ -631,7 +695,7 @@ partial class WorkshopPlugin
         return false;
     }
 
-    private enum TripReason { PrepareBatch, MakeRoom, StoreBatch, ReplenishCraft, BeginOperations }
+    private enum TripReason { PrepareBatch, MakeRoom, StoreBatch, ReplenishCraft, BeginOperations, WithdrawParts }
     private enum TripStep
     {
         ClearStation, OpenPlayerInventory, SortPlayerInventory, CloseSortedInventory, WaitForSortedInventoryClosed,
@@ -644,7 +708,7 @@ partial class WorkshopPlugin
     private sealed class RetainerTrip(TripReason reason)
     {
         public TripReason Reason { get; } = reason;
-        public bool CountsTowardRemainingTime => Reason is not (TripReason.PrepareBatch or TripReason.BeginOperations);
+        public bool CountsTowardRemainingTime => Reason is not (TripReason.PrepareBatch or TripReason.BeginOperations or TripReason.WithdrawParts);
         public TripStep Step { get; private set; }
         public long StepStarted { get; private set; } = Stopwatch.GetTimestamp();
         public TimeSpan Timeout => Step switch
@@ -664,6 +728,12 @@ partial class WorkshopPlugin
         public int StationApproachIndex { get; set; }
         public bool ReachedBell { get; set; }
         public bool SuppressedAutoRetainer { get; set; }
+        public PartsWithdrawal? Withdrawal { get; init; }
+        public uint WithdrawalTerritory { get; init; }
+        public ulong WithdrawalCharacter { get; init; }
+        public bool WithdrawalRosterLoaded { get; set; }
+        public bool WithdrawalListAlreadyOpen { get; init; }
+        public string? WithdrawalStopReason { get; set; }
 
         public void GoTo(TripStep step)
         {

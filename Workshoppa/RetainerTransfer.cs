@@ -51,7 +51,9 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
     public bool IsBusy => _session != default;
     public bool FinishedNormally { get; private set; }
     public string Status { get; private set; } = string.Empty;
-    private bool IsWithdrawal => _kind == TransferKind.WithdrawMaterials;
+    private readonly Dictionary<uint, int> _withdrawnParts = new();
+    public IReadOnlyDictionary<uint, int> WithdrawnParts => _withdrawnParts;
+    private bool IsWithdrawal => _kind is TransferKind.WithdrawMaterials or TransferKind.WithdrawSubmarineParts;
     private InventoryType[] Destinations => IsWithdrawal ? PlayerPages : RetainerPages;
 
     public void Start(TransferKind kind, IReadOnlyList<Ingredient>? materials = null,
@@ -69,6 +71,7 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
 
         _required = materials?.Where(x => x.TotalQuantity > 0)
             .ToDictionary(x => x.ItemId, x => x.TotalQuantity) ?? new();
+        _withdrawnParts.Clear();
         _kind = kind;
         _depositItemIds = depositItemIds;
         _session = session;
@@ -188,7 +191,9 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
         }
 
         FinishedNormally = true;
-        if (IsWithdrawal)
+        if (_kind == TransferKind.WithdrawSubmarineParts)
+            Finish("Retainer checked.");
+        else if (IsWithdrawal)
         {
             int missing = _required.Keys.Sum(GetShortfall);
             Finish(missing == 0 ? "Queue materials are ready." : $"{missing:N0} queue materials still needed.");
@@ -246,9 +251,11 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
             !dataManager.GetExcelSheet<Item>().TryGetRow(stack.BaseId, out item))
             return false;
 
-        bool submarinePart = item.ItemUICategory.RowId is >= SubmersibleHullCategory and <= SubmersibleBridgeCategory;
-        return submarinePart == (kind == TransferKind.DepositSubmarineParts);
+        return IsSubmarinePart(item) == (kind == TransferKind.DepositSubmarineParts);
     }
+
+    internal static bool IsSubmarinePart(Item item) =>
+        item.ItemUICategory.RowId is >= SubmersibleHullCategory and <= SubmersibleBridgeCategory;
 
     private bool CheckPendingMove(PendingMove move)
     {
@@ -269,6 +276,8 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
             if (!move.WaitingForQuantity && decrease <= move.Amount && increase == decrease)
             {
                 _moved += decrease;
+                if (_kind == TransferKind.WithdrawSubmarineParts)
+                    _withdrawnParts[original.BaseId] = _withdrawnParts.GetValueOrDefault(original.BaseId) + decrease;
                 if (decrease < move.Amount || (!IsWithdrawal && decrease < original.Quantity))
                     _skipped++;
                 _pending = null;
@@ -341,7 +350,8 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
         return (count, capacity);
     }
 
-    private int GetShortfall(uint itemId) => Math.Max(0, _required.GetValueOrDefault(itemId) - CountInInventory(itemId));
+    private int GetShortfall(uint itemId) => Math.Max(0, _required.GetValueOrDefault(itemId) -
+        (_kind == TransferKind.WithdrawSubmarineParts ? _withdrawnParts.GetValueOrDefault(itemId) : CountInInventory(itemId)));
 
     public static int CountInInventory(uint itemId)
     {
@@ -408,6 +418,7 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
         DepositMaterials,
         DepositSubmarineParts,
         WithdrawMaterials,
+        WithdrawSubmarineParts,
     }
 
     private readonly record struct Session(ulong RetainerId, ushort AddonId);

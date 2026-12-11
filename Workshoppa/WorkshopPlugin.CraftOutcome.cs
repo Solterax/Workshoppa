@@ -129,6 +129,12 @@ partial class WorkshopPlugin
 
     private void FailCraft(string reason)
     {
+        if (IsWithdrawingParts)
+        {
+            StopPartsWithdrawal(reason);
+            return;
+        }
+
         StopCraft();
         _pluginLog.Warning(reason);
         if (_clientState.IsLoggedIn)
@@ -138,6 +144,12 @@ partial class WorkshopPlugin
 
     private void StopCraft()
     {
+        if (IsWithdrawingParts)
+        {
+            StopPartsWithdrawal();
+            return;
+        }
+
         bool wasActive = CurrentStage != Stage.Stopped;
         EndRetainerTrip();
         _mainWindow.State = MainWindow.ButtonState.None;

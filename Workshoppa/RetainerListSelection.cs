@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 
 namespace Workshoppa;
@@ -20,12 +21,7 @@ internal static class RetainerListSelection
             if (row + ActiveOffset >= values.Length)
                 break;
 
-            ref readonly var nameValue = ref values[row];
-            if (nameValue.Type is not (AtkValueType.String or AtkValueType.ConstString or
-                AtkValueType.ManagedString or AtkValueType.WideString))
-                continue;
-
-            string displayedName = nameValue.GetValueAsString();
+            string? displayedName = ReadName(values[row]);
             if (string.IsNullOrEmpty(displayedName))
                 continue;
 
@@ -38,6 +34,26 @@ internal static class RetainerListSelection
 
         return null;
     }
+
+    internal static List<string> GetNames(ReadOnlySpan<AtkValue> values)
+    {
+        List<string> names = new();
+        for (int index = 0; index < MaxRows; index++)
+        {
+            int row = FirstRow + index * RowLength;
+            if (row + ActiveOffset >= values.Length)
+                break;
+            if (ReadName(values[row]) is { Length: > 0 } name)
+                names.Add(name);
+        }
+
+        return names;
+    }
+
+    private static string? ReadName(in AtkValue value) =>
+        value.Type is AtkValueType.String or AtkValueType.ConstString or AtkValueType.ManagedString or AtkValueType.WideString
+            ? value.GetValueAsString()
+            : null;
 
     internal static unsafe void Select(AtkUnitBase* addon, uint index)
     {

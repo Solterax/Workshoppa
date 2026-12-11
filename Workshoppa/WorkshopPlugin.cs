@@ -49,6 +49,7 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
 
     private readonly MainWindow _mainWindow;
     private readonly ConfigWindow _configWindow;
+    private readonly WithdrawWindow _withdrawWindow;
     private readonly RepairKitWindow _repairKitWindow;
     private readonly CeruleumTankWindow _ceruleumTankWindow;
 
@@ -97,6 +98,8 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
         _configWindow = new(_pluginInterface, _configuration, _queueNotification, () => CurrentStage != Stage.Stopped,
             GetCurrentRetainerPreferences);
         _windowSystem.AddWindow(_configWindow);
+        _withdrawWindow = new(this, dataManager);
+        _windowSystem.AddWindow(_withdrawWindow);
         _repairKitWindow = new(_pluginLog, _gameGui, addonLifecycle, _configuration,
             _externalPluginHandler);
         _windowSystem.AddWindow(_repairKitWindow);
@@ -164,7 +167,7 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
                 _mainWindow.State is MainWindow.ButtonState.Pause or MainWindow.ButtonState.Stop)
                 StopCraft();
 
-            if (PauseForWorkshopVisitors())
+            if (_retainerTrip?.WithdrawalStopReason == null && PauseForWorkshopVisitors())
             {
                 if (CurrentStage == Stage.WaitForCollectedProduct)
                     CheckCollectedProduct(waitingForVisitors: true);
@@ -186,6 +189,12 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
 
     private void UpdateCraft()
     {
+        if (_retainerTrip is { Withdrawal: not null } withdrawalTrip)
+        {
+            UpdateRetainerTrip(withdrawalTrip);
+            return;
+        }
+
         if (CurrentStage == Stage.WaitForCollectedProduct)
         {
             CheckCollectedProduct();
@@ -406,6 +415,7 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
     internal void OpenConfigWindow() => _configWindow.IsOpenAndUncollapsed = true;
 
     internal void ToggleConfigWindow() => _configWindow.IsOpenAndUncollapsed = !_configWindow.IsOpen;
+    internal void ToggleWithdrawWindow() => _withdrawWindow.IsOpenAndUncollapsed = !_withdrawWindow.IsOpen;
 
     private void ProcessBuyCommand(string command, string arguments)
     {
