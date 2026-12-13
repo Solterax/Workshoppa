@@ -47,7 +47,8 @@ internal sealed class WithdrawWindow : LWindow
             _queue.RemoveAll(item => fulfilled.Contains(item.ItemId));
         }
 
-        IsOpenAndUncollapsed = true;
+        if (!IsOpen)
+            IsOpenAndUncollapsed = true;
     }
 
     public override void DrawContent()

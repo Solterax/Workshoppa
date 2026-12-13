@@ -109,15 +109,11 @@ internal sealed class CeruleumTankWindow : ShopWindow
         if (_buyPartialStacks && ceruleumTanks % 999 > 0)
             missingItems += (999 - ceruleumTanks % 999);
 
-        if (Shop.PurchaseState != null)
+        if (Shop.PurchaseState is { } purchase)
         {
-            Shop.HandleNextPurchaseStep();
-            if (Shop.PurchaseState != null)
-            {
-                ImGui.Text($"Buying {FormatStackCount(Shop.PurchaseState.ItemsLeftToBuy)}...");
-                if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Times, "Cancel Auto-Buy"))
-                    Shop.CancelAutoPurchase();
-            }
+            ImGui.Text($"Buying {FormatStackCount(purchase.ItemsLeftToBuy)}...");
+            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Times, "Cancel Auto-Buy"))
+                Shop.CancelAutoPurchase();
         }
         else
         {
@@ -127,10 +123,7 @@ internal sealed class CeruleumTankWindow : ShopWindow
                 ImGui.Spacing();
                 if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.DollarSign,
                         $"Auto-Buy {FormatStackCount(toPurchase)} for {Shop.ItemForSale.Price * toPurchase:N0} CC"))
-                {
                     Shop.StartAutoPurchase(toPurchase);
-                    Shop.HandleNextPurchaseStep();
-                }
             }
         }
     }
@@ -210,6 +203,5 @@ internal sealed class CeruleumTankWindow : ShopWindow
 
         _chatGui.Print($"Starting purchase of {FormatStackCount(quantity)} ceruleum tanks.");
         Shop.StartAutoPurchase(quantity);
-        Shop.HandleNextPurchaseStep();
     }
 }

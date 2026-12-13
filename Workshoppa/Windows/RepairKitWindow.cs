@@ -103,12 +103,8 @@ internal sealed class RepairKitWindow : ShopWindow
 
         if (Shop.PurchaseState != null)
         {
-            Shop.HandleNextPurchaseStep();
-            if (Shop.PurchaseState != null)
-            {
-                if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Times, "Cancel Auto-Buy"))
-                    Shop.CancelAutoPurchase();
-            }
+            if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Times, "Cancel Auto-Buy"))
+                Shop.CancelAutoPurchase();
         }
         else
         {
@@ -117,10 +113,7 @@ internal sealed class RepairKitWindow : ShopWindow
             {
                 if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.DollarSign,
                         $"Auto-Buy missing Dark Matter for {Shop.ItemForSale.Price * toPurchase:N0}{SeIconChar.Gil.ToIconString()}"))
-                {
                     Shop.StartAutoPurchase(toPurchase);
-                    Shop.HandleNextPurchaseStep();
-                }
             }
         }
     }

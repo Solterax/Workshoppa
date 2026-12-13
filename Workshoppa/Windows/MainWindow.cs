@@ -628,9 +628,9 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
 
     public void Toggle(EOpenReason reason)
     {
-        if (!IsOpen)
+        if (!IsOpenAndUncollapsed)
         {
-            IsOpen = true;
+            IsOpenAndUncollapsed = true;
             OpenReason = reason;
         }
         else

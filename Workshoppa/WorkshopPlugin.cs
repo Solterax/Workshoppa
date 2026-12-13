@@ -2,7 +2,6 @@
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
-using Dalamud.Bindings.ImGui;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.ClientState.Conditions;
 using Dalamud.Game.Command;
@@ -146,17 +145,14 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
                 if (value is Stage.Stopped or Stage.RequestStop)
                     SetCraftTimerActive(false);
             }
-
-            if (value != Stage.Stopped)
-                _mainWindow.Flags |= ImGuiWindowFlags.NoCollapse;
-            else
-                _mainWindow.Flags &= ~ImGuiWindowFlags.NoCollapse;
         }
     }
 
     private void FrameworkUpdate(IFramework framework)
     {
         _queueNotification.Update();
+        _repairKitWindow.UpdatePurchase();
+        _ceruleumTankWindow.UpdatePurchase();
         if (UpdateVendorTravel())
             return;
 
@@ -415,7 +411,7 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
     internal void OpenConfigWindow() => _configWindow.IsOpenAndUncollapsed = true;
 
     internal void ToggleConfigWindow() => _configWindow.IsOpenAndUncollapsed = !_configWindow.IsOpen;
-    internal void ToggleWithdrawWindow() => _withdrawWindow.IsOpenAndUncollapsed = !_withdrawWindow.IsOpen;
+    internal void ToggleWithdrawWindow() => _withdrawWindow.ToggleOrUncollapse();
 
     private void ProcessBuyCommand(string command, string arguments)
     {
