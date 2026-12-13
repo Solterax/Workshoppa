@@ -43,13 +43,17 @@ partial class WorkshopPlugin
     internal string? RetainerTripStatus => _retainerTrip is { } trip ? trip.Step switch
     {
         TripStep.ClearStation => trip.Withdrawal != null ? "Preparing withdrawal." : "Closing the fabrication station.",
-        TripStep.OpenPlayerInventory or TripStep.SortPlayerInventory or TripStep.CloseSortedInventory or
-            TripStep.WaitForSortedInventoryClosed => "Sorting your inventory before depositing.",
+        TripStep.OpenPlayerInventory => "Waiting to open your inventory for sorting.",
+        TripStep.SortPlayerInventory => "Waiting for your inventory to be ready to sort.",
+        TripStep.CloseSortedInventory => "Waiting for your inventory sort to finish.",
+        TripStep.WaitForSortedInventoryClosed => "Waiting for your inventory to close after sorting.",
         TripStep.FindBell => "Walking to the summoning bell.",
         TripStep.OpenInventory => "Selecting Entrust or withdraw items.",
         TripStep.StartTransfer => "Waiting for the selected retainer's inventory.",
         TripStep.Return => trip.Withdrawal != null ? "Finishing withdrawal." : "Returning to the fabrication station.",
         TripStep.Transfer => _retainerTransfer.Status,
+        TripStep.LeaveRetainer or TripStep.CloseBell when trip.SortBeforeReopeningBell =>
+            "Closing the retainer windows to sort and retry the deposit.",
         _ => trip.Actions.TryPeek(out var action) ? $"Using retainer {action.Retainer}." : "Leaving the summoning bell.",
     } : CurrentStage == Stage.TravelToWorkshop ? "Travelling to the Company Workshop." : null;
 
@@ -385,6 +389,12 @@ partial class WorkshopPlugin
             case TripStep.LeaveRetainer:
                 if (_retainerTransfer.IsOpen)
                     break;
+                if (trip.SortBeforeReopeningBell && GetVisibleInventoryCycleAddon("SelectString") == null &&
+                    (GetVisibleInventoryCycleAddon("RetainerList") != null || !_condition[ConditionFlag.OccupiedSummoningBell]))
+                {
+                    trip.GoTo(TripStep.CloseBell);
+                    break;
+                }
                 if (SelectRetainerMenuItem(2383))
                 {
                     _continueAt = DateTime.Now.AddMilliseconds(500);
@@ -470,15 +480,16 @@ partial class WorkshopPlugin
             return;
 
         trip.RetainerId = retainerId;
-        _retainerTransfer.Start(action.Kind, trip.Withdrawal?.Targets ?? action.Materials, action.DepositItems);
+        _retainerTransfer.Start(action.Kind, trip.Withdrawal?.Targets ?? action.Materials, action.DepositItems,
+            retryStalledDeposit: trip.Withdrawal == null && action.Materials == null);
         trip.GoTo(TripStep.Transfer);
     }
 
     private unsafe void FinishRetainerTransfer(RetainerTrip trip)
     {
         var action = trip.Actions.Peek();
-        if (!_retainerTransfer.FinishedNormally || _retainerTransfer.OpenRetainerId != trip.RetainerId ||
-            !RetainerTransfer.InventoriesReady)
+        bool sameInventory = _retainerTransfer.OpenRetainerId == trip.RetainerId && RetainerTransfer.InventoriesReady;
+        if (!sameInventory || (!_retainerTransfer.FinishedNormally && !_retainerTransfer.CanRetryStalledDeposit))
         {
             FailCraft($"The transfer with {action.Retainer} stopped. {_retainerTransfer.Status}");
             return;
@@ -501,13 +512,13 @@ partial class WorkshopPlugin
             {
                 if (ReferenceEquals(trip.RetriedDeposit, action))
                 {
-                    FailCraft($"Some items that still fit on {action.Retainer} could not be deposited after sorting and retrying. Check both inventories and resume.");
+                    FailCraft($"The deposit with {action.Retainer} still has items to move after sorting and retrying. {_retainerTransfer.Status}");
                     return;
                 }
 
                 trip.RetriedDeposit = action;
                 trip.SortBeforeReopeningBell = true;
-                _pluginLog.Information($"A deposit on {action.Retainer} failed with space available. Closing the bell to sort and retry.");
+                _pluginLog.Information($"A deposit on {action.Retainer} failed with space available. Closing the bell to sort and retry. {_retainerTransfer.Status}");
                 LeaveRetainerInventory(trip);
                 return;
             }

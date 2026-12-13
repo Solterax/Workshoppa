@@ -40,6 +40,7 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
     private PendingMove? _pending;
     private bool _initialize;
     private bool _stopRequested;
+    private bool _retryStalledDeposit;
     private long _lastMove;
     private int _moved;
     private int _skipped;
@@ -51,6 +52,7 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
     public static bool InventoriesReady => PlayerInventoryReady && RetainerPages.All(IsLoaded);
     public bool IsBusy => _session != default;
     public bool FinishedNormally { get; private set; }
+    public bool CanRetryStalledDeposit { get; private set; }
     public string Status { get; private set; } = string.Empty;
     private readonly Dictionary<uint, int> _withdrawnParts = new();
     public IReadOnlyDictionary<uint, int> WithdrawnParts => _withdrawnParts;
@@ -58,7 +60,7 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
     private InventoryType[] Destinations => IsWithdrawal ? PlayerPages : RetainerPages;
 
     public void Start(TransferKind kind, IReadOnlyList<Ingredient>? materials = null,
-        IReadOnlySet<uint>? depositItemIds = null)
+        IReadOnlySet<uint>? depositItemIds = null, bool retryStalledDeposit = false)
     {
         if (IsBusy)
             return;
@@ -78,9 +80,11 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
         _session = session;
         _initialize = true;
         _stopRequested = false;
+        _retryStalledDeposit = retryStalledDeposit && !IsWithdrawal;
         _lastMove = 0;
         _moved = _skipped = 0;
         FinishedNormally = false;
+        CanRetryStalledDeposit = false;
         Status = "Preparing transfer…";
     }
 
@@ -265,7 +269,7 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
         bool sameItem = source.Matches(original);
         if (source.RawId != 0 && !sameItem)
         {
-            Finish("A source slot changed during the transfer.");
+            FinishUnconfirmedMove("A source slot changed during the transfer.");
             return false;
         }
 
@@ -288,9 +292,9 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
 
         if (Stopwatch.GetElapsedTime(move.Started) >= MoveTimeout)
         {
-            if (source != original || GetVisibleAddon("InputNumeric") != null)
+            if (source != original || GetVisibleAddon("InputNumeric") != null || _retryStalledDeposit)
             {
-                Finish("A transfer could not be confirmed. Check both inventories.");
+                FinishUnconfirmedMove("A transfer could not be confirmed. Check both inventories.");
                 return false;
             }
 
@@ -322,6 +326,12 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
         }
 
         return false;
+    }
+
+    private void FinishUnconfirmedMove(string message)
+    {
+        CanRetryStalledDeposit = _retryStalledDeposit && !_stopRequested && !HasOpenDialog();
+        Finish(message);
     }
 
     private static (int Count, int Capacity) MeasureDestination(Stack source, int stackLimit, InventoryType[] pages)
