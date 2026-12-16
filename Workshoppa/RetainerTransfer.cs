@@ -370,6 +370,9 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
                                      manager->GetInventoryItemCount(itemId, false, false, false);
     }
 
+    internal static int GetInventoryCapacity(uint itemId, int stackSize) =>
+        MeasureDestination(new Stack(itemId, itemId, 0, 0, false), stackSize, PlayerPages).Capacity;
+
     private Session GetSession()
     {
         if (!condition[ConditionFlag.OccupiedSummoningBell])

@@ -109,7 +109,7 @@ partial class WorkshopPlugin
                 return true;
             }
 
-            if (Environment.TickCount64 >= trip.RecheckAt)
+            if (trip.ArrivedAt == null && Environment.TickCount64 >= trip.RecheckAt)
             {
                 trip.RecheckAt = Environment.TickCount64 + 1000;
                 var needed = _mainWindow.GetMaterialList().FirstOrDefault(item => item.ItemId == trip.ItemId);
@@ -120,7 +120,7 @@ partial class WorkshopPlugin
                 }
             }
 
-            if (!_workshopNavigation.IsAvailable)
+            if (trip.ArrivedAt == null && !_workshopNavigation.IsAvailable)
             {
                 FailVendorTravel("Enable vnavmesh to travel to the material vendor.");
                 return true;
@@ -359,7 +359,7 @@ partial class WorkshopPlugin
 
         if (!_condition[ConditionFlag.Mounted])
         {
-            StopVendorTravel();
+            UpdateVendorShopping(trip);
             return;
         }
 
@@ -403,8 +403,7 @@ partial class WorkshopPlugin
 
     private Vector3? FindVendorApproach(VendorTrip trip)
     {
-        var vendor = _objectTable.Where(obj => obj.ObjectKind == ObjectKind.EventNpc && obj.BaseId == trip.Vendor.NpcId)
-            .MinBy(obj => Vector2.DistanceSquared(new(obj.Position.X, obj.Position.Z), new(trip.Marker.X, trip.Marker.Z)));
+        var vendor = FindVendorNpc(trip);
         if (vendor == null)
             return null;
 
@@ -514,6 +513,7 @@ partial class WorkshopPlugin
         public int WaypointIndex { get; set; }
         public long WaypointStarted { get; set; }
         public bool ApproachingNpc { get; set; }
+        public VendorShopping? Shopping { get; set; }
         public long? ArrivedAt { get; set; }
         public long TryDismountAt { get; set; }
         public long? MountStarted { get; set; }
