@@ -78,7 +78,7 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
     public bool NearFabricationStation { get; set; }
     public ButtonState State { get; set; } = ButtonState.None;
 
-    private bool IsDiscipleOfHand =>
+    internal bool IsDiscipleOfHand =>
         _objectTable.LocalPlayer?.ClassJob.RowId is >= 8 and <= 15;
 
     public WindowConfig WindowConfig => _configuration.MainWindowConfig;
@@ -209,10 +209,7 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
                     ImGui.BeginDisabled(!_clientState.IsLoggedIn || !hasQueuedCrafts || !IsDiscipleOfHand ||
                                         _retainerTransfer.IsBusy || _plugin.IsBuyingVendorMaterials);
                     if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Play, "Begin Crafting Operations"))
-                    {
-                        State = ButtonState.BeginOperations;
-                        _checkInventory = false;
-                    }
+                        BeginOperations();
                     if (ImGui.IsItemHovered())
                         ImGui.SetTooltip("Travel to the Company Workshop with Lifestream, then use your assigned retainers to prepare the first batch.");
                     ImGui.EndDisabled();
@@ -842,6 +839,12 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
         ImGui.EndTable();
     }
 
+    internal void BeginOperations()
+    {
+        State = ButtonState.BeginOperations;
+        _checkInventory = false;
+    }
+
     private void DrawVendorBuyingButton(bool hasMaterials)
     {
         if (_plugin.IsBuyingVendorMaterials)
@@ -854,6 +857,8 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
         ImGui.BeginDisabled(!hasMaterials || !_plugin.CanBuyVendorMaterials);
         if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.DollarSign, "Buy NPC materials"))
             _plugin.StartVendorBuyingRun();
+        if (ImGui.IsItemHovered() && _configuration.AutomateRetainers && _configuration.CurrentlyCraftedItem == null)
+            ImGui.SetTooltip("Automatically begin crafting operations when all required materials are in your inventory.");
         ImGui.EndDisabled();
     }
 

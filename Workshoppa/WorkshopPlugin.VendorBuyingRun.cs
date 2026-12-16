@@ -40,13 +40,7 @@ partial class WorkshopPlugin
         foreach (var item in _mainWindow.GetMaterialList())
             if (RetainerTransfer.CountInInventory(item.ItemId) < item.TotalQuantity &&
                 _itemVendors.FindVendor(item.ItemId) is { } vendor)
-                stops.Add(new VendorStop(item.ItemId, item.Name, vendor));
-
-        if (stops.Count == 0)
-        {
-            _chatGui.Print("[Workshoppa] No missing materials with a known NPC shop.");
-            return;
-        }
+                stops.Add(new VendorStop(item.ItemId, vendor));
 
         _vendorBuyingRun = new VendorBuyingRun(_playerState.ContentId, stops);
     }
@@ -70,7 +64,8 @@ partial class WorkshopPlugin
             if (Environment.TickCount64 < run.WaitUntil)
                 return true;
 
-            CompleteVendorBuyingRun("The next trip could not start because the game is still busy.");
+            StopVendorTravel();
+            _chatGui.PrintError("[Workshoppa] NPC buying stopped because the game is still busy.");
             return false;
         }
 
@@ -90,25 +85,40 @@ partial class WorkshopPlugin
         return false;
     }
 
-    private void CompleteVendorBuyingRun(string? reason = null)
+    private void CompleteVendorBuyingRun()
     {
-        var run = _vendorBuyingRun!;
         StopVendorTravel();
-        var targets = _mainWindow.GetMaterialList().ToDictionary(item => item.ItemId, item => item.TotalQuantity);
-        var missing = run.Stops.Select(stop => (stop.Name,
-                Count: targets.GetValueOrDefault(stop.ItemId) - RetainerTransfer.CountInInventory(stop.ItemId)))
+        // The vendor stops omit materials that cannot be purchased and items already owned
+        // when shopping started. Recheck the entire live list, including exchange costs spent.
+        var materials = _mainWindow.GetMaterialList();
+        var missing = materials.Select(item => (item.Name,
+                Count: item.TotalQuantity - RetainerTransfer.CountInInventory(item.ItemId)))
             .Where(item => item.Count > 0).Select(item => $"{item.Count:N0}× {item.Name}").ToArray();
 
-        if (reason != null)
-            _chatGui.PrintError($"[Workshoppa] {reason}");
-        _chatGui.Print(missing.Length == 0
-            ? "[Workshoppa] NPC buying run complete."
-            : $"[Workshoppa] NPC buying run finished. Still needed: {string.Join(", ", missing)}.");
+        if (missing.Length > 0)
+        {
+            _chatGui.Print($"[Workshoppa] NPC buying finished. Still needed: {string.Join(", ", missing)}.");
+            return;
+        }
+
+        string? blocked = !_configuration.AutomateRetainers ? "Retainer automation is disabled."
+            : _configuration.CurrentlyCraftedItem != null ? "Resume the current project at the fabrication station."
+            : materials.Count == 0 || NextAutomaticBatch() is not { IsRunnable: true } ? "The first queue row is paused or empty."
+            : !_mainWindow.IsDiscipleOfHand ? "Switch to a crafting job to begin operations."
+            : null;
+        if (blocked != null)
+        {
+            _chatGui.Print($"[Workshoppa] NPC buying finished. {blocked}");
+            return;
+        }
+
+        _chatGui.Print("[Workshoppa] All required materials are in your inventory. Beginning crafting operations.");
+        _mainWindow.BeginOperations();
     }
 
     private static uint VendorPurchaseLocation(uint itemId, uint npcId) => IsSubmersibleFrame(itemId) ? 0 : npcId;
 
-    private sealed record VendorStop(uint ItemId, string Name, ItemVendorLocationIpc.Vendor Vendor);
+    private sealed record VendorStop(uint ItemId, ItemVendorLocationIpc.Vendor Vendor);
 
     private sealed class VendorBuyingRun(ulong contentId, List<VendorStop> stops)
     {
