@@ -151,6 +151,7 @@ partial class WorkshopPlugin
         }
 
         bool wasActive = CurrentStage != Stage.Stopped;
+        _vendorPreparation = null;
         EndRetainerTrip();
         _mainWindow.State = MainWindow.ButtonState.None;
         _awaitingCraftPhaseTransition = false;

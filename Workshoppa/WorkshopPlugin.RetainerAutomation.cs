@@ -50,6 +50,7 @@ partial class WorkshopPlugin
         TripStep.FindBell => "Walking to the summoning bell.",
         TripStep.OpenInventory => "Selecting Entrust or withdraw items.",
         TripStep.StartTransfer => "Waiting for the selected retainer's inventory.",
+        TripStep.Return when trip.Reason == TripReason.VendorStorage => "Checking space for NPC purchases.",
         TripStep.Return => trip.Withdrawal != null ? "Finishing withdrawal." : "Returning to the fabrication station.",
         TripStep.Transfer => _retainerTransfer.Status,
         TripStep.LeaveRetainer or TripStep.CloseBell when trip.SortBeforeReopeningBell =>
@@ -245,7 +246,7 @@ partial class WorkshopPlugin
             return;
         }
 
-        bool validLocation = trip.Withdrawal == null ? CanResumeRetainerTrip :
+        bool validLocation = trip.Withdrawal == null && trip.Reason != TripReason.VendorStorage ? CanResumeRetainerTrip :
             _clientState.IsLoggedIn && _clientState.TerritoryType == trip.WithdrawalTerritory &&
             _playerState.ContentId == trip.WithdrawalCharacter;
         if (!validLocation || _condition[ConditionFlag.BetweenAreas] ||
@@ -416,7 +417,9 @@ partial class WorkshopPlugin
             case TripStep.Return:
                 if (_condition[ConditionFlag.OccupiedSummoningBell] || _condition[ConditionFlag.OccupiedInEvent])
                     break;
-                if (trip.Withdrawal != null)
+                if (trip.Reason == TripReason.VendorStorage)
+                    FinishVendorStorage();
+                else if (trip.Withdrawal != null)
                     FinishPartsWithdrawal(trip);
                 else
                     ReturnToFabricationStation(trip, player.Position);
@@ -504,6 +507,13 @@ partial class WorkshopPlugin
                 trip.Actions.Clear();
             LeaveRetainerInventory(trip);
             return;
+        }
+
+        if (trip.Reason == TripReason.VendorStorage && _vendorPreparation is { } preparation)
+        {
+            var stored = preparation.Run.Stored;
+            foreach (var (id, count) in _retainerTransfer.DepositedMaterials)
+                stored[id] = stored.GetValueOrDefault(id) + count;
         }
 
         if (action.Materials == null && _retainerTransfer.HasItemsToDeposit(action.Kind, action.DepositItems))
@@ -707,7 +717,7 @@ partial class WorkshopPlugin
         return false;
     }
 
-    private enum TripReason { PrepareBatch, MakeRoom, StoreBatch, ReplenishCraft, BeginOperations, WithdrawParts }
+    private enum TripReason { PrepareBatch, MakeRoom, StoreBatch, ReplenishCraft, BeginOperations, WithdrawParts, VendorStorage }
     private enum TripStep
     {
         ClearStation, OpenPlayerInventory, SortPlayerInventory, CloseSortedInventory, WaitForSortedInventoryClosed,
@@ -720,7 +730,8 @@ partial class WorkshopPlugin
     private sealed class RetainerTrip(TripReason reason)
     {
         public TripReason Reason { get; } = reason;
-        public bool CountsTowardRemainingTime => Reason is not (TripReason.PrepareBatch or TripReason.BeginOperations or TripReason.WithdrawParts);
+        public bool CountsTowardRemainingTime => Reason is not (TripReason.PrepareBatch or TripReason.BeginOperations
+            or TripReason.WithdrawParts or TripReason.VendorStorage);
         public TripStep Step { get; private set; }
         public long StepStarted { get; private set; } = Stopwatch.GetTimestamp();
         public TimeSpan Timeout => Step switch

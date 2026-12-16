@@ -47,7 +47,9 @@ partial class WorkshopPlugin
         if (!_clientState.IsLoggedIn || _playerState.ContentId == 0)
             return;
 
-        if (!PendingCraftingOperations)
+        if (_vendorPreparation is { } preparation
+                ? preparation.Run.ContentId != _playerState.ContentId
+                : !PendingCraftingOperations)
         {
             FailCraft("Crafting operations stopped because the active character changed during travel.");
             return;
@@ -67,6 +69,12 @@ partial class WorkshopPlugin
         {
             if (IsLifestreamBusy() || FindSummoningBell(player.Position) == null)
                 return;
+
+            if (_vendorPreparation != null)
+            {
+                StartVendorStorageTrip(_vendorPreparation);
+                return;
+            }
 
             BeginRetainerTrip(TripReason.BeginOperations);
             if (CurrentStage == Stage.RetainerTrip && !_externalPluginHandler.Saved)

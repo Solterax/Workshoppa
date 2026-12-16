@@ -42,7 +42,12 @@ partial class WorkshopPlugin
                 _itemVendors.FindVendor(item.ItemId) is { } vendor)
                 stops.Add(new VendorStop(item.ItemId, vendor));
 
-        _vendorBuyingRun = new VendorBuyingRun(_playerState.ContentId, stops);
+        var run = new VendorBuyingRun(_playerState.ContentId, stops);
+        int shortage = MissingVendorSlots(run);
+        if (shortage > 0)
+            PrepareVendorStorage(run, shortage);
+        else
+            _vendorBuyingRun = run;
     }
 
     private bool ContinueVendorBuyingRun()
@@ -87,12 +92,13 @@ partial class WorkshopPlugin
 
     private void CompleteVendorBuyingRun()
     {
+        var stored = _vendorBuyingRun!.Stored;
         StopVendorTravel();
         // The vendor stops omit materials that cannot be purchased and items already owned
         // when shopping started. Recheck the entire live list, including exchange costs spent.
         var materials = _mainWindow.GetMaterialList();
         var missing = materials.Select(item => (item.Name,
-                Count: item.TotalQuantity - RetainerTransfer.CountInInventory(item.ItemId)))
+                Count: item.TotalQuantity - RetainerTransfer.CountInInventory(item.ItemId) - stored.GetValueOrDefault(item.ItemId)))
             .Where(item => item.Count > 0).Select(item => $"{item.Count:N0}× {item.Name}").ToArray();
 
         if (missing.Length > 0)
@@ -112,7 +118,7 @@ partial class WorkshopPlugin
             return;
         }
 
-        _chatGui.Print("[Workshoppa] All required materials are in your inventory. Beginning crafting operations.");
+        _chatGui.Print("[Workshoppa] All required materials are available. Beginning crafting operations.");
         _mainWindow.BeginOperations();
     }
 
@@ -124,6 +130,7 @@ partial class WorkshopPlugin
     {
         public ulong ContentId { get; } = contentId;
         public List<VendorStop> Stops { get; } = stops;
+        public Dictionary<uint, int> Stored { get; } = new();
         public HashSet<(uint ItemId, uint NpcId)> CheckedItems { get; } = new();
         public int NextStop { get; set; }
         public long WaitUntil { get; set; } = Environment.TickCount64 + 15000;

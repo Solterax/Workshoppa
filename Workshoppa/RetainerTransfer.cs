@@ -56,6 +56,8 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
     public string Status { get; private set; } = string.Empty;
     private readonly Dictionary<uint, int> _withdrawnParts = new();
     public IReadOnlyDictionary<uint, int> WithdrawnParts => _withdrawnParts;
+    private readonly Dictionary<uint, int> _depositedMaterials = new();
+    public IReadOnlyDictionary<uint, int> DepositedMaterials => _depositedMaterials;
     private bool IsWithdrawal => _kind is TransferKind.WithdrawMaterials or TransferKind.WithdrawSubmarineParts;
     private InventoryType[] Destinations => IsWithdrawal ? PlayerPages : RetainerPages;
 
@@ -75,6 +77,7 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
         _required = materials?.Where(x => x.TotalQuantity > 0)
             .ToDictionary(x => x.ItemId, x => x.TotalQuantity) ?? new();
         _withdrawnParts.Clear();
+        _depositedMaterials.Clear();
         _kind = kind;
         _depositItemIds = depositItemIds;
         _session = session;
@@ -283,6 +286,8 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
                 _moved += decrease;
                 if (_kind == TransferKind.WithdrawSubmarineParts)
                     _withdrawnParts[original.BaseId] = _withdrawnParts.GetValueOrDefault(original.BaseId) + decrease;
+                if (_kind == TransferKind.DepositMaterials)
+                    _depositedMaterials[original.BaseId] = _depositedMaterials.GetValueOrDefault(original.BaseId) + decrease;
                 if (decrease < move.Amount || (!IsWithdrawal && decrease < original.Quantity))
                     _skipped++;
                 _pending = null;
@@ -372,6 +377,9 @@ internal sealed unsafe class RetainerTransfer(IGameGui gameGui, ICondition condi
 
     internal static int GetInventoryCapacity(uint itemId, int stackSize) =>
         MeasureDestination(new Stack(itemId, itemId, 0, 0, false), stackSize, PlayerPages).Capacity;
+
+    // An empty item with stack limit one counts each unoccupied bag slot once.
+    internal static int FreePlayerSlots => MeasureDestination(default, 1, PlayerPages).Capacity;
 
     private Session GetSession()
     {
