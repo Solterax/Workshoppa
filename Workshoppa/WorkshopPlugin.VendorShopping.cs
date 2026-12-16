@@ -41,6 +41,12 @@ partial class WorkshopPlugin
         }
 
         var shopping = trip.Shopping;
+        if (shopping.Closing)
+        {
+            CloseVendorShop(trip, shopping);
+            return;
+        }
+
         if (Stopwatch.GetElapsedTime(shopping.LastProgress) > TimeSpan.FromSeconds(15))
         {
             FinishVendorShopping(trip, shopping.Pending != null
@@ -96,7 +102,11 @@ partial class WorkshopPlugin
         if (purchase == null)
         {
             if (IsVendorShopReady(addon, exchange))
-                FinishVendorShopping(trip);
+            {
+                RememberVendorStock(trip, addon, exchange);
+                shopping.Closing = true;
+                shopping.LastProgress = Stopwatch.GetTimestamp();
+            }
             return;
         }
 
@@ -166,6 +176,93 @@ partial class WorkshopPlugin
         GetVisibleInventoryCycleAddon("SelectYesno") != null ||
         GetVisibleInventoryCycleAddon("ShopExchangeItemDialog") != null ||
         GetVisibleInventoryCycleAddon("SelectOk") != null;
+
+    private unsafe bool IsVendorUiOpen() => _condition[ConditionFlag.OccupiedInEvent] ||
+        GetVisibleVendorShop(out _) != null || HasVendorPurchasePrompt() ||
+        GetVisibleInventoryCycleAddon("SelectString") != null ||
+        GetVisibleInventoryCycleAddon("InclusionShop") != null ||
+        GetVisibleInventoryCycleAddon("ShopExchangeCurrency") != null ||
+        GetVisibleInventoryCycleAddon("GrandCompanyExchange") != null;
+
+    private unsafe void CloseVendorShop(VendorTrip trip, VendorShopping shopping)
+    {
+        if (Stopwatch.GetElapsedTime(shopping.LastProgress) > TimeSpan.FromSeconds(10))
+        {
+            FinishVendorShopping(trip, "The NPC shop did not close.");
+            return;
+        }
+
+        if (HasVendorPurchasePrompt())
+            return;
+
+        var addon = GetVisibleVendorShop(out bool exchange);
+        if (addon != null)
+        {
+            if (addon->Id != shopping.AddonId || exchange != shopping.IsExchange)
+            {
+                FinishVendorShopping(trip, "The open shop changed.");
+                return;
+            }
+
+            if (shopping.CloseSent || !LAddon.IsAddonReady(addon))
+                return;
+
+            if (exchange)
+                addon->FireCallbackInt(-1);
+            else
+            {
+                var handler = GetGilShop(addon);
+                var agent = AgentShop.Instance();
+                if (handler == null || agent == null || handler->StartingBuy || handler->WaitingForTransactionToFinish)
+                    return;
+
+                handler->CancelInteraction();
+                var cancel = new AtkValue { Type = AtkValueType.Int, Int = -1 };
+                AtkValue result = default;
+                agent->ReceiveEvent(&result, &cancel, 1, 0);
+            }
+            shopping.CloseSent = true;
+            return;
+        }
+
+        var menu = GetVisibleInventoryCycleAddon("SelectString");
+        if (shopping.MenuSelected && !shopping.MenuCloseSent && menu != null && LAddon.IsAddonReady(menu))
+        {
+            menu->Close(true);
+            shopping.MenuCloseSent = true;
+            return;
+        }
+
+        if (!IsVendorUiOpen())
+            FinishVendorShopping(trip);
+    }
+
+    private unsafe void RememberVendorStock(VendorTrip trip, AtkUnitBase* addon, bool exchange)
+    {
+        if (_vendorBuyingRun is not { } run)
+            return;
+
+        if (exchange)
+        {
+            foreach (var item in AgentShop.Instance()->ItemReceiveSpan)
+                run.CheckedItems.Add((item.ItemId, VendorPurchaseLocation(item.ItemId, trip.Vendor.NpcId)));
+        }
+        else
+        {
+            var shop = GetGilShop(addon);
+            var items = shop->Items;
+            var visible = shop->VisibleItems;
+            for (int i = 0; i < Math.Min(shop->VisibleItemsCount, visible.Length); i++)
+            {
+                int index = visible[i];
+                if (index >= 0 && index < items.Length && index < shop->ItemsCount)
+                {
+                    uint itemId = items[index].ItemId;
+                    run.CheckedItems.Add((itemId, VendorPurchaseLocation(itemId, trip.Vendor.NpcId)));
+                }
+            }
+        }
+    }
 
     private static unsafe ShopEventHandler* GetGilShop(AtkUnitBase* addon)
     {
@@ -350,7 +447,7 @@ partial class WorkshopPlugin
     {
         var items = _dataManager.GetExcelSheet<Item>();
         var bought = trip.Shopping!.Bought.Select(entry => $"{entry.Value:N0}× {items.GetRow(entry.Key).Name.ExtractText()}").ToArray();
-        StopVendorTravel();
+        EndVendorTrip();
         if (bought.Length > 0)
             _chatGui.Print($"[Workshoppa] Bought {string.Join(", ", bought)} from {trip.Vendor.Name}.");
         else if (reason == null)
@@ -367,6 +464,9 @@ partial class WorkshopPlugin
         public HashSet<string>? ShopNames { get; set; }
         public uint AddonId { get; set; }
         public bool IsExchange { get; set; }
+        public bool Closing { get; set; }
+        public bool CloseSent { get; set; }
+        public bool MenuCloseSent { get; set; }
         public VendorPurchase? Pending { get; set; }
         public Dictionary<uint, int> Bought { get; } = new();
     }

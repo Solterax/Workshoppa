@@ -36,13 +36,13 @@ partial class WorkshopPlugin
     private readonly IAetheryteList _aetherytes;
     private VendorTrip? _vendorTrip;
 
-    internal bool IsTravellingToVendor => _vendorTrip != null;
+    internal bool IsTravellingToVendor => _vendorTrip != null || _vendorBuyingRun != null;
 
     internal static bool IsSubmersibleFrame(uint itemId) => itemId is >= 26508 and <= 26527;
 
     internal bool RequestVendorTravel(uint itemId, ItemVendorLocationIpc.Vendor vendor)
     {
-        if (_vendorTrip != null || !_configuration.TravelToMaterialVendors || !_clientState.IsLoggedIn)
+        if (IsTravellingToVendor || !_configuration.TravelToMaterialVendors || !_clientState.IsLoggedIn)
             return false;
 
         if (CurrentStage != Stage.Stopped || _retainerTransfer.IsBusy || _condition[ConditionFlag.BoundByDuty])
@@ -57,8 +57,16 @@ partial class WorkshopPlugin
 
     internal void StopVendorTravel()
     {
+        _vendorBuyingRun = null;
+        EndVendorTrip();
+    }
+
+    private void EndVendorTrip()
+    {
         var trip = _vendorTrip;
         _vendorTrip = null;
+        if (_vendorBuyingRun is { } run)
+            run.WaitUntil = Environment.TickCount64 + 15000;
         if (trip?.Destination != null)
             _workshopNavigation.Stop();
 
@@ -72,12 +80,12 @@ partial class WorkshopPlugin
 
     private bool UpdateVendorTravel()
     {
-        if (_vendorTrip is not { } trip)
-            return false;
-
         try
         {
-            if (!_configuration.TravelToMaterialVendors || !_clientState.IsLoggedIn ||
+            if (_vendorTrip is not { } trip)
+                return ContinueVendorBuyingRun();
+
+            if ((_vendorBuyingRun == null && !_configuration.TravelToMaterialVendors) || !_clientState.IsLoggedIn ||
                 _condition[ConditionFlag.BoundByDuty] ||
                 _retainerTransfer.IsBusy || _mainWindow.State != MainWindow.ButtonState.None)
             {
@@ -115,7 +123,7 @@ partial class WorkshopPlugin
                 var needed = _mainWindow.GetMaterialList().FirstOrDefault(item => item.ItemId == trip.ItemId);
                 if (needed == null || RetainerTransfer.CountInInventory(trip.ItemId) >= needed.TotalQuantity)
                 {
-                    StopVendorTravel();
+                    EndVendorTrip();
                     return true;
                 }
             }
@@ -131,6 +139,13 @@ partial class WorkshopPlugin
                 if (_workshopNavigation.IsBusy || IsLifestreamBusy())
                 {
                     FailVendorTravel("Wait for the current travel to finish before starting vendor travel.");
+                    return true;
+                }
+
+                if (_vendorBuyingRun != null && !trip.ViaFreeCompany && IsOnVendorMap(trip.Vendor) &&
+                    FindVendorNpc(trip) is { } nearby && Vector3.DistanceSquared(player.Position, nearby.Position) <= 30 * 30)
+                {
+                    trip.RouteSelected = true;
                     return true;
                 }
 
@@ -192,6 +207,8 @@ partial class WorkshopPlugin
         catch (Exception exception)
         {
             _pluginLog.Warning(exception, "Material vendor travel failed.");
+            if (_vendorTrip == null)
+                StopVendorTravel();
             FailVendorTravel("Material vendor travel failed. Check Lifestream and vnavmesh.");
         }
 
@@ -420,7 +437,7 @@ partial class WorkshopPlugin
     {
         try
         {
-            StopVendorTravel();
+            EndVendorTrip();
         }
         catch (Exception exception)
         {

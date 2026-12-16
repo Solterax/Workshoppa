@@ -125,7 +125,7 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
 
                 ImGui.SameLine();
                 ImGui.BeginDisabled((!NearFabricationStation && !_plugin.CanResumeRetainerTrip) ||
-                                    !IsDiscipleOfHand || _retainerTransfer.IsBusy);
+                                    !IsDiscipleOfHand || _retainerTransfer.IsBusy || _plugin.IsBuyingVendorMaterials);
                 if (currentItem.StartedCrafting)
                 {
                     if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Play, "Resume"))
@@ -162,6 +162,7 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
                     ImGui.SetTooltip(
                         $"Hold CTRL+SHIFT to remove this as craft. You have to manually use the fabrication station to cancel or finish the workshop project before you can continue using the queue.");
 
+                DrawVendorBuyingButton(hasMaterials: true);
                 ShowErrorConditions();
             }
             else
@@ -191,7 +192,7 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
                     : _configuration.RunnableQueue.Any();
                 bool canResumeOperations = _configuration.AutomateRetainers && _plugin.PendingCraftingOperations;
                 ImGui.BeginDisabled((!NearFabricationStation && !_plugin.CanResumeRetainerTrip && !canResumeOperations) ||
-                                    !hasWork || !IsDiscipleOfHand || _retainerTransfer.IsBusy);
+                                    !hasWork || !IsDiscipleOfHand || _retainerTransfer.IsBusy || _plugin.IsBuyingVendorMaterials);
                 if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Play,
                         pendingRetainerWork ? "Resume" : "Start Crafting"))
                 {
@@ -201,10 +202,12 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
 
                 ImGui.EndDisabled();
 
+                DrawVendorBuyingButton(_configuration.RunnableQueue.Any());
                 if (_configuration.AutomateRetainers)
                 {
+                    ImGui.SameLine();
                     ImGui.BeginDisabled(!_clientState.IsLoggedIn || !hasQueuedCrafts || !IsDiscipleOfHand ||
-                                        _retainerTransfer.IsBusy);
+                                        _retainerTransfer.IsBusy || _plugin.IsBuyingVendorMaterials);
                     if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.Play, "Begin Crafting Operations"))
                     {
                         State = ButtonState.BeginOperations;
@@ -783,7 +786,7 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
 
     private void CheckMaterial()
     {
-        if (_plugin.IsTravellingToVendor && ImGui.Button("Stop vendor travel"))
+        if (_plugin.IsTravellingToVendor && !_plugin.IsBuyingVendorMaterials && ImGui.Button("Stop vendor travel"))
             _plugin.StopVendorTravel();
 
         ImGui.Text("Items needed for active and unpaused crafts:");
@@ -837,6 +840,21 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
         }
 
         ImGui.EndTable();
+    }
+
+    private void DrawVendorBuyingButton(bool hasMaterials)
+    {
+        if (_plugin.IsBuyingVendorMaterials)
+        {
+            if (ImGui.Button("Stop NPC buying"))
+                _plugin.StopVendorTravel();
+            return;
+        }
+
+        ImGui.BeginDisabled(!hasMaterials || !_plugin.CanBuyVendorMaterials);
+        if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.DollarSign, "Buy NPC materials"))
+            _plugin.StartVendorBuyingRun();
+        ImGui.EndDisabled();
     }
 
     private void ShowMaterialVendor(Ingredient ingredient, bool isMissing)
