@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
@@ -38,7 +38,8 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
 
     private readonly Configuration _configuration;
     private readonly CraftTiming _craftTiming;
-    private readonly RetainerTravelTiming _retainerTravelTiming;
+    internal QueueTiming QueueTimer { get; }
+    internal double RemainingQueueOverhead => QueueTimer.Remaining(PendingWorkshopStorage, _inventoryCyclePending);
     private readonly QueueCompletionNotification _queueNotification;
     private readonly ExternalPluginHandler _externalPluginHandler;
     private readonly ItemVendorLocationIpc _itemVendors;
@@ -55,7 +56,6 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
     private Stage _currentStageInternal = Stage.Stopped;
     private DateTime _continueAt = DateTime.MinValue;
     private DateTime _fallbackAt = DateTime.MaxValue;
-    private bool _awaitingCraftPhaseTransition;
 
     public WorkshopPlugin(IDalamudPluginInterface pluginInterface, IGameGui gameGui, IFramework framework,
         ICondition condition, IClientState clientState, IObjectTable objectTable, IDataManager dataManager,
@@ -81,7 +81,7 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
         _workshopNavigation = new WorkshopNavigation(pluginInterface);
         _configuration = (Configuration?)_pluginInterface.GetPluginConfig() ?? new Configuration();
         _craftTiming = new CraftTiming(_configuration);
-        _retainerTravelTiming = new RetainerTravelTiming(_configuration);
+        QueueTimer = new QueueTiming(_configuration);
         _queueNotification = new QueueCompletionNotification(_configuration, _pluginLog,
             new NotificationMasterIpc(_pluginInterface, _pluginLog));
         if (_craftTiming.DiscardInterruptedSample())
@@ -143,7 +143,10 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
                 _pluginLog.Debug($"Changing stage from {_currentStageInternal} to {value}");
                 _currentStageInternal = value;
                 if (value is Stage.Stopped or Stage.RequestStop)
+                {
                     SetCraftTimerActive(false);
+                    QueueTimer.Stop();
+                }
             }
         }
     }
@@ -257,9 +260,7 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
             _condition[ConditionFlag.BetweenAreas51] ||
             GetDistanceToEventObject(_fabricationStationIds, out var fabricationStation) >= StationApproach.InteractionRange)
         {
-            SetCraftTimerActive(_awaitingCraftPhaseTransition && CurrentStage == Stage.TargetFabricationStation &&
-                               _clientState.IsLoggedIn && WorkshopTerritories.Contains(_clientState.TerritoryType) &&
-                               !_condition[ConditionFlag.BoundByDuty]);
+            SetCraftTimerActive(CurrentStage is not (Stage.Stopped or Stage.RequestStop));
             _mainWindow.NearFabricationStation = false;
             if (CraftProgressTimedOut())
                 FailCraft("The fabrication station was unavailable for too long.");
@@ -318,7 +319,6 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
                     break;
 
                 case Stage.TargetFabricationStation:
-                    _awaitingCraftPhaseTransition = false;
                     if (_configuration.CurrentlyCraftedItem is { StartedCrafting: true })
                         CurrentStage = Stage.SelectCraftBranch;
                     else
@@ -388,6 +388,8 @@ public sealed partial class WorkshopPlugin : IDalamudPlugin
 
     private void SetCraftTimerActive(bool active)
     {
+        if (active && _configuration.CurrentlyCraftedItem != null)
+            QueueTimer.StartRun();
         if (_craftTiming.SetActive(active))
             _pluginInterface.SavePluginConfig(_configuration);
     }

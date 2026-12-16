@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Numerics;
@@ -688,14 +688,17 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
                 hasUntimedCrafts = true;
         }
 
-        double? travelSeconds = _plugin.GetRetainerTravelEstimate();
-        if (hasCraftEstimate || travelSeconds is > 0)
+        double overhead = _plugin.RemainingQueueOverhead;
+        if (hasCraftEstimate || overhead > 0)
         {
-            string duration = FormatDuration(estimatedSeconds + travelSeconds.GetValueOrDefault());
-            string qualifier = hasUntimedCrafts || travelSeconds == null ? " (partial)" : string.Empty;
+            string duration = FormatDuration(estimatedSeconds + overhead);
+            string qualifier = hasUntimedCrafts ? " (partial)" : string.Empty;
             ImGui.TextWrapped($"Remaining time: {duration}{qualifier}");
+            if (ImGui.IsItemHovered())
+                ImGui.SetTooltip($"Elapsed this run: {FormatDuration(_plugin.QueueTimer.Elapsed)}\n" +
+                    $"Inventory and retainer time remaining: {FormatDuration(overhead)}");
         }
-        else if (hasUntimedCrafts || travelSeconds == null)
+        else if (hasUntimedCrafts)
             ImGui.TextDisabled("Remaining time: learning");
         else if (_configuration.ItemQueue.Any(item => item.IsPaused && item.Quantity > 0))
             ImGui.TextDisabled("Remaining time: all queued crafts are paused.");
@@ -718,7 +721,7 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
             {
                 long samples = estimate.Samples;
                 string runs = samples == 1 ? "run" : "runs";
-                ImGui.TextWrapped($"{craft.Name}: {FormatDuration(estimate.Average)} average ({samples:N0} {runs})");
+                ImGui.TextWrapped($"{craft.Name}: {FormatDuration(estimate.Average)} weighted average ({samples:N0} {runs})");
             }
         }
     }

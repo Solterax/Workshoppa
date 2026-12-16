@@ -41,7 +41,7 @@ partial class WorkshopPlugin
             {
                 WaitingForWorkshopVisitors = true;
                 SetCraftTimerActive(false);
-                _retainerTravelTiming.Suspend();
+                QueueTimer.Suspend();
                 _workshopNavigation.Stop();
                 _pluginLog.Information("Workshop crafting paused while another player is present.");
             }
@@ -57,6 +57,9 @@ partial class WorkshopPlugin
 
         WaitingForWorkshopVisitors = false;
         _workshopEmptySince = null;
+        QueueTimer.Resume();
+        if (_retainerTrip == null)
+            SetCraftTimerActive(true);
         MarkCraftProgress();
         long now = Stopwatch.GetTimestamp();
         _inventoryActionStartedAt = now;

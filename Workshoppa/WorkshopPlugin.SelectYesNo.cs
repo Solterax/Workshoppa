@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Linq;
 using Dalamud.Game.Addon.Lifecycle;
 using Dalamud.Game.Addon.Lifecycle.AddonArgTypes;
@@ -95,6 +95,10 @@ partial class WorkshopPlugin
         bool storeBatch = _configuration.AutomateRetainers && current != null &&
             _configuration.CompleteAutomaticCraft(current);
         _craftTiming.RecordCompletion();
+        if (storeBatch)
+            QueueTimer.Begin(NextAutomaticBatch() == null ? QueueTiming.Interval.FinalStorage : QueueTiming.Interval.Batch);
+        else if (_configuration.RunnableQueue.Any())
+            QueueTimer.Begin(QueueTiming.Interval.Inventory);
         _configuration.CurrentlyCraftedItem = null;
         if (storeBatch)
             _configuration.PendingWorkshopStorageFor = _playerState.ContentId;

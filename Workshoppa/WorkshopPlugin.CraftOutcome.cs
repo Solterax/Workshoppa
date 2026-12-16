@@ -154,7 +154,6 @@ partial class WorkshopPlugin
         _vendorPreparation = null;
         EndRetainerTrip();
         _mainWindow.State = MainWindow.ButtonState.None;
-        _awaitingCraftPhaseTransition = false;
         WaitingForWorkshopVisitors = false;
         _workshopEmptySince = null;
         _deferredWorkshopDialog = null;

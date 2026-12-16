@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using Dalamud.Configuration;
@@ -31,8 +31,10 @@ internal sealed class Configuration : IPluginConfiguration
     public ulong PendingCraftingOperationsFor { get; set; }
     public List<Preset> Presets { get; set; } = new();
     public Dictionary<uint, CraftTimingStats> CraftTimes { get; set; } = new();
-    public TravelTimingStats ToRetainerTravel { get; set; } = new();
-    public TravelTimingStats FromRetainerTravel { get; set; } = new();
+    public List<double> InventoryCycleSeconds { get; set; } = [];
+    public List<double> BatchChangeSeconds { get; set; } = [];
+    public List<double> FinalStorageSeconds { get; set; } = [];
+    public List<double> ExtraTripSeconds { get; set; } = [];
 
     public WindowConfig MainWindowConfig { get; } = new();
     public WindowConfig ConfigWindowConfig { get; } = new();
@@ -214,7 +216,7 @@ internal sealed class Configuration : IPluginConfiguration
             if (RecentActiveSeconds is { Count: > 0 } recent)
             {
                 int legacySamples = recent.Count - Math.Clamp(RecentSamplesWithPhaseTiming, 0, recent.Count);
-                return ((recent.Sum() + legacySamples * legacyAdjustment) / recent.Count, recent.Count);
+                return (QueueTiming.WeightedAverage(recent, legacySamples, legacyAdjustment), recent.Count);
             }
 
             if (CompletedCrafts > 0 && double.IsFinite(TotalActiveSeconds) && TotalActiveSeconds > 0)
@@ -222,15 +224,6 @@ internal sealed class Configuration : IPluginConfiguration
 
             return null;
         }
-    }
-
-    internal sealed class TravelTimingStats
-    {
-        public long Trips { get; set; }
-        public double TotalSeconds { get; set; }
-        internal double? AverageSeconds => Trips > 0 && double.IsFinite(TotalSeconds) && TotalSeconds > 0
-            ? TotalSeconds / Trips
-            : null;
     }
 
     internal sealed class PhaseItem

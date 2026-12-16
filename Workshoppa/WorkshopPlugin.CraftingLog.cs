@@ -14,6 +14,7 @@ partial class WorkshopPlugin
 
     private void TakeItemFromQueue()
     {
+        QueueTimer.Complete();
         if (_configuration.CurrentlyCraftedItem == null)
         {
             var row = _configuration.RunnableQueue.FirstOrDefault();
@@ -34,6 +35,8 @@ partial class WorkshopPlugin
                 };
             }
 
+            if (_configuration.CurrentlyCraftedItem != null)
+                QueueTimer.StartRun();
             _craftTiming.SetActive(_configuration.CurrentlyCraftedItem != null);
             _pluginInterface.SavePluginConfig(_configuration);
             if (_configuration.CurrentlyCraftedItem != null)
