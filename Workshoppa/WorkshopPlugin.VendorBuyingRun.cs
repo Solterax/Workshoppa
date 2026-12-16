@@ -13,14 +13,9 @@ partial class WorkshopPlugin
 
     internal bool IsBuyingVendorMaterials => _vendorBuyingRun != null;
 
-    internal bool CanBuyVendorMaterials => _clientState.IsLoggedIn && CurrentStage == Stage.Stopped &&
-        !IsTravellingToVendor && !_retainerTransfer.IsBusy && _mainWindow.State == MainWindow.ButtonState.None &&
-        !_condition[ConditionFlag.BoundByDuty] && !_condition[ConditionFlag.BetweenAreas] &&
-        !_condition[ConditionFlag.BetweenAreas51];
-
     internal void StartVendorBuyingRun()
     {
-        if (!CanBuyVendorMaterials)
+        if (!CanStartTravel)
             return;
 
         if (!_itemVendors.IsAvailable)

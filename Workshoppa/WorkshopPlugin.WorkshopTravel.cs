@@ -14,6 +14,17 @@ partial class WorkshopPlugin
     private long _workshopTravelStarted;
     private bool _workshopCommandSent;
 
+    internal bool CanStartTravel => _clientState.IsLoggedIn && CurrentStage == Stage.Stopped &&
+        !IsTravellingToVendor && !_retainerTransfer.IsBusy && _mainWindow.State == Windows.MainWindow.ButtonState.None &&
+        !_condition[ConditionFlag.BoundByDuty] && !_condition[ConditionFlag.BetweenAreas] &&
+        !_condition[ConditionFlag.BetweenAreas51];
+
+    internal void ReturnToWorkshop()
+    {
+        if (CanStartTravel && !_commandManager.ProcessCommand("/li workshop"))
+            _chatGui.PrintError("[Workshoppa] Enable Lifestream to use /li workshop.");
+    }
+
     private bool IsOnWorkshopMap()
     {
         uint territory = _clientState.TerritoryType;

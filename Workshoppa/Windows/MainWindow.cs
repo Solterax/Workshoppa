@@ -163,6 +163,7 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
                         $"Hold CTRL+SHIFT to remove this as craft. You have to manually use the fabrication station to cancel or finish the workshop project before you can continue using the queue.");
 
                 DrawVendorBuyingButton(hasMaterials: true);
+                DrawReturnToWorkshopButton();
                 ShowErrorConditions();
             }
             else
@@ -202,6 +203,7 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
 
                 ImGui.EndDisabled();
 
+                DrawReturnToWorkshopButton();
                 DrawVendorBuyingButton(_configuration.RunnableQueue.Any());
                 if (_configuration.AutomateRetainers)
                 {
@@ -845,6 +847,20 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
         _checkInventory = false;
     }
 
+    private void DrawReturnToWorkshopButton()
+    {
+        const string label = "Return to Workshop";
+        var style = ImGui.GetStyle();
+        if (ImGui.GetItemRectMax().X + style.ItemSpacing.X + ImGui.CalcTextSize(label).X + 2 * style.FramePadding.X
+            <= ImGui.GetCursorScreenPos().X + ImGui.GetContentRegionAvail().X)
+            ImGui.SameLine();
+
+        ImGui.BeginDisabled(!_plugin.CanStartTravel);
+        if (ImGui.Button(label))
+            _plugin.ReturnToWorkshop();
+        ImGui.EndDisabled();
+    }
+
     private void DrawVendorBuyingButton(bool hasMaterials)
     {
         if (_plugin.IsBuyingVendorMaterials)
@@ -854,7 +870,7 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
             return;
         }
 
-        ImGui.BeginDisabled(!hasMaterials || !_plugin.CanBuyVendorMaterials);
+        ImGui.BeginDisabled(!hasMaterials || !_plugin.CanStartTravel);
         if (ImGuiComponents.IconButtonWithText(FontAwesomeIcon.DollarSign, "Buy NPC materials"))
             _plugin.StartVendorBuyingRun();
         if (ImGui.IsItemHovered() && _configuration.AutomateRetainers && _configuration.CurrentlyCraftedItem == null)
