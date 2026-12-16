@@ -12,6 +12,7 @@ using FFXIVClientStructs.FFXIV.Client.UI.Agent;
 using FFXIVClientStructs.FFXIV.Component.GUI;
 using LLib.GameUI;
 using Lumina.Excel.Sheets;
+using Workshoppa.GameData;
 
 namespace Workshoppa;
 
@@ -25,8 +26,7 @@ partial class WorkshopPlugin
     {
         if (trip.Shopping == null)
         {
-            if (GetVisibleVendorShop(out _) != null || _condition[ConditionFlag.OccupiedInEvent] ||
-                HasVendorPurchasePrompt() || _repairKitWindow.AutoBuyEnabled || _ceruleumTankWindow.AutoBuyEnabled ||
+            if (IsVendorUiOpen() || _repairKitWindow.AutoBuyEnabled || _ceruleumTankWindow.AutoBuyEnabled ||
                 FindVendorNpc(trip) is not { } npc || _objectTable.LocalPlayer is not { } player ||
                 Vector3.DistanceSquared(player.Position, npc.Position) > 4.5f * 4.5f)
             {
@@ -35,7 +35,8 @@ partial class WorkshopPlugin
                 return;
             }
 
-            trip.Shopping = new VendorShopping();
+            trip.Shopping = new VendorShopping(npc.GameObjectId,
+                VendorMenuRoute.Find(_dataManager.Excel, trip.Vendor.NpcId, trip.ItemId));
             InteractWithTarget(npc);
             return;
         }
@@ -51,6 +52,7 @@ partial class WorkshopPlugin
         {
             FinishVendorShopping(trip, shopping.Pending != null
                 ? "The last purchase did not confirm."
+                : shopping.UnknownPage != null ? "No matching shop option. The choices were logged."
                 : "The shop did not open or respond.");
             return;
         }
@@ -64,11 +66,8 @@ partial class WorkshopPlugin
                      GetVisibleInventoryCycleAddon("ShopExchangeCurrency") != null ||
                      GetVisibleInventoryCycleAddon("GrandCompanyExchange") != null)
                 FinishVendorShopping(trip, "This shop uses a purchase window that Workshoppa cannot automate.");
-            else if (!shopping.MenuSelected && Environment.TickCount64 >= shopping.NextPurchaseAt)
-            {
-                shopping.NextPurchaseAt = Environment.TickCount64 + 300;
-                shopping.MenuSelected = TryOpenVendorShopMenu(trip, shopping);
-            }
+            else
+                UpdateVendorDialog(trip, shopping);
             return;
         }
 
@@ -77,6 +76,13 @@ partial class WorkshopPlugin
 
         if (shopping.AddonId == 0)
         {
+            if (shopping.Route is { } route && route.Exchange != exchange)
+            {
+                FinishVendorShopping(trip, "A different type of shop opened. No purchase was made.");
+                return;
+            }
+
+            shopping.UnknownPage = null;
             shopping.AddonId = addon->Id;
             shopping.IsExchange = exchange;
             shopping.LastProgress = Stopwatch.GetTimestamp();
@@ -122,49 +128,6 @@ partial class WorkshopPlugin
         addon->FireCallback(exchange ? 3u : 4u, values, exchange);
     }
 
-    private unsafe bool TryOpenVendorShopMenu(VendorTrip trip, VendorShopping shopping)
-    {
-        var menu = (FFXIVClientStructs.FFXIV.Client.UI.AddonSelectString*)GetVisibleInventoryCycleAddon("SelectString");
-        if (menu == null || !LAddon.IsAddonReady(&menu->AtkUnitBase))
-            return false;
-
-        var names = shopping.ShopNames ??= GetVendorShopNames(trip);
-        int count = menu->PopupMenu.PopupMenu.EntryCount;
-        for (int i = 0; i < count; i++)
-            if (SelectSelectString("workshop material shop", i, text => names.Contains(text.Trim().TrimEnd('.'))))
-                return true;
-
-        if (!trip.ViaFreeCompany)
-            for (int i = 0; i < count; i++)
-                if (SelectSelectString("workshop material shop", i, text =>
-                        text.Trim().TrimEnd('.') is "Purchase Items" or "Purchase Materials"))
-                    return true;
-
-        return false;
-    }
-
-    private HashSet<string> GetVendorShopNames(VendorTrip trip)
-    {
-        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        if (trip.ViaFreeCompany)
-            names.Add("Submersible Frames");
-
-        if (!trip.ViaFreeCompany)
-        {
-            var gilShops = _dataManager.GetExcelSheet<GilShop>();
-            foreach (var row in _dataManager.GetSubrowExcelSheet<GilShopItem>().Flatten())
-                if (row.Item.RowId == trip.ItemId && gilShops.TryGetRow(row.RowId, out var shop))
-                    names.Add(shop.Name.ExtractText().Trim().TrimEnd('.'));
-        }
-
-        foreach (var shop in _dataManager.GetExcelSheet<SpecialShop>())
-            if (shop.Item.Any(row => row.ReceiveItems.Any(item => item.Item.RowId == trip.ItemId)))
-                names.Add(shop.Name.ExtractText().Trim().TrimEnd('.'));
-
-        names.Remove(string.Empty);
-        return names;
-    }
-
     private unsafe AtkUnitBase* GetVisibleVendorShop(out bool exchange)
     {
         var addon = GetVisibleInventoryCycleAddon("ShopExchangeItem");
@@ -180,6 +143,8 @@ partial class WorkshopPlugin
     private unsafe bool IsVendorUiOpen() => _condition[ConditionFlag.OccupiedInEvent] ||
         GetVisibleVendorShop(out _) != null || HasVendorPurchasePrompt() ||
         GetVisibleInventoryCycleAddon("SelectString") != null ||
+        GetVisibleInventoryCycleAddon("SelectIconString") != null ||
+        GetVisibleInventoryCycleAddon("Talk") != null ||
         GetVisibleInventoryCycleAddon("InclusionShop") != null ||
         GetVisibleInventoryCycleAddon("ShopExchangeCurrency") != null ||
         GetVisibleInventoryCycleAddon("GrandCompanyExchange") != null;
@@ -225,15 +190,16 @@ partial class WorkshopPlugin
             return;
         }
 
-        var menu = GetVisibleInventoryCycleAddon("SelectString");
-        if (shopping.MenuSelected && !shopping.MenuCloseSent && menu != null && LAddon.IsAddonReady(menu))
+        if (IsVendorUiOpen())
         {
-            menu->Close(true);
-            shopping.MenuCloseSent = true;
+            shopping.UiClearAt = null;
+            UpdateVendorDialog(trip, shopping);
             return;
         }
 
-        if (!IsVendorUiOpen())
+        // A parent menu may return a few frames after the shop disappears.
+        shopping.UiClearAt ??= Environment.TickCount64 + 500;
+        if (Environment.TickCount64 >= shopping.UiClearAt)
             FinishVendorShopping(trip);
     }
 
@@ -456,17 +422,20 @@ partial class WorkshopPlugin
             _chatGui.PrintError($"[Workshoppa] {trip.Vendor.Name}. {reason}");
     }
 
-    private sealed class VendorShopping
+    private sealed class VendorShopping(ulong npcObjectId, VendorMenuRoute? route)
     {
         public long LastProgress { get; set; } = Stopwatch.GetTimestamp();
         public long NextPurchaseAt { get; set; }
-        public bool MenuSelected { get; set; }
-        public HashSet<string>? ShopNames { get; set; }
+        public ulong NpcObjectId { get; } = npcObjectId;
+        public VendorMenuRoute? Route { get; } = route;
+        public HashSet<string> SelectedPages { get; } = new();
+        public string? UnknownPage { get; set; }
+        public int TalkClicks { get; set; }
         public uint AddonId { get; set; }
         public bool IsExchange { get; set; }
         public bool Closing { get; set; }
         public bool CloseSent { get; set; }
-        public bool MenuCloseSent { get; set; }
+        public long? UiClearAt { get; set; }
         public VendorPurchase? Pending { get; set; }
         public Dictionary<uint, int> Bought { get; } = new();
     }
