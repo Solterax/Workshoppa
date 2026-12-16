@@ -24,6 +24,7 @@ partial class WorkshopPlugin
     private const float VendorApproachTolerance = 1.25f;
     private const uint MountRouletteAction = 9;
     private const uint DismountAction = 23;
+    private static readonly TimeSpan VendorLandingDelay = TimeSpan.FromSeconds(1);
     private const uint CityTerritoryUse = 0;
     private const uint ResidentialDistrictUse = 13;
     private const uint MistTerritory = 339;
@@ -374,19 +375,44 @@ partial class WorkshopPlugin
             trip.ArrivedAt = Stopwatch.GetTimestamp();
         }
 
+        bool jumping = _condition[ConditionFlag.Jumping] || _condition[ConditionFlag.Jumping61];
         if (!_condition[ConditionFlag.Mounted])
         {
+            if (trip.Shopping == null)
+            {
+                if (jumping || _condition[ConditionFlag.InFlight])
+                {
+                    trip.WaitForLanding = true;
+                    trip.LandedAt = null;
+                    if (Stopwatch.GetElapsedTime(trip.ArrivedAt.Value) >= TimeSpan.FromSeconds(15))
+                        FailVendorTravel($"Arrived at {trip.Vendor.Name}, but could not land before opening the shop.");
+                    return;
+                }
+
+                if (trip.WaitForLanding)
+                {
+                    trip.LandedAt ??= Stopwatch.GetTimestamp();
+                    if (Stopwatch.GetElapsedTime(trip.LandedAt.Value) < VendorLandingDelay)
+                        return;
+
+                    trip.WaitForLanding = false;
+                    trip.ArrivedAt = Stopwatch.GetTimestamp();
+                }
+            }
+
             UpdateVendorShopping(trip);
             return;
         }
 
+        trip.WaitForLanding = true;
+        trip.LandedAt = null;
         if (Stopwatch.GetElapsedTime(trip.ArrivedAt.Value) >= TimeSpan.FromSeconds(10))
         {
             FailVendorTravel($"Arrived at {trip.Vendor.Name}, but could not dismount.");
             return;
         }
 
-        if (Environment.TickCount64 < trip.TryDismountAt)
+        if (jumping || Environment.TickCount64 < trip.TryDismountAt)
             return;
 
         trip.TryDismountAt = Environment.TickCount64 + 1000;
@@ -532,6 +558,8 @@ partial class WorkshopPlugin
         public bool ApproachingNpc { get; set; }
         public VendorShopping? Shopping { get; set; }
         public long? ArrivedAt { get; set; }
+        public bool WaitForLanding { get; set; }
+        public long? LandedAt { get; set; }
         public long TryDismountAt { get; set; }
         public long? MountStarted { get; set; }
         public long TryMountAt { get; set; }
