@@ -104,10 +104,15 @@ partial class WorkshopPlugin
             return;
 
         var targets = _mainWindow.GetMaterialList().ToDictionary(item => item.ItemId, item => item.TotalQuantity);
-        VendorPurchase? purchase = exchange ? FindExchangePurchase(targets) : FindGilPurchase(addon, targets);
+        bool frameShop = exchange && trip.ViaFreeCompany;
+        if (frameShop && !FrameExchangeReady(addon))
+            return;
+
+        VendorPurchase? purchase = frameShop ? FindFramePurchase(targets, shopping)
+            : exchange ? FindExchangePurchase(targets) : FindGilPurchase(addon, targets);
         if (purchase == null)
         {
-            if (IsVendorShopReady(addon, exchange))
+            if (frameShop || IsVendorShopReady(addon, exchange))
             {
                 RememberVendorStock(trip, addon, exchange);
                 shopping.Closing = true;
@@ -287,6 +292,54 @@ partial class WorkshopPlugin
         return null;
     }
 
+    private static unsafe bool FrameExchangeReady(AtkUnitBase* addon)
+    {
+        var agent = AgentShop.Instance();
+        return agent != null && agent->GetAddonId() == addon->Id && agent->ItemReceiveCount is > 0 and <= 1000 &&
+               agent->ItemReceiveSpan.Length > 0 && IsSubmersibleFrame(agent->ItemReceiveSpan[0].ItemId);
+    }
+
+    private unsafe VendorPurchase? FindFramePurchase(Dictionary<uint, int> targets, VendorShopping shopping)
+    {
+        // The supplier trades one matching submarine part for one frame. Use the
+        // published shop prices and the visible reward IDs to resolve the actual row.
+        var prices = shopping.FramePrices ??= GetFramePrices();
+        var rows = AgentShop.Instance()->ItemReceiveSpan;
+        for (int row = 0; row < rows.Length; row++)
+        {
+            uint frame = rows[row].ItemId;
+            if (!targets.ContainsKey(frame) || !prices.TryGetValue(frame, out uint part))
+                continue;
+
+            var inventory = InventoryManager.Instance();
+            if (inventory == null)
+                return null;
+            int available = inventory->GetInventoryItemCount(part, false, false, false);
+            int spare = Math.Max(0, available - targets.GetValueOrDefault(part));
+            int amount = GetVendorPurchaseCount(targets, frame, 1, Math.Min(1, spare), out int inBags);
+            if (amount > 0)
+                return new VendorPurchase(row, frame, inBags, 1, 1) { PaymentPart = part, PartsBefore = available };
+            if (spare == 0 && RetainerTransfer.CountInInventory(frame) < targets[frame] &&
+                shopping.ReportedFrameShortages.Add(frame))
+                _chatGui.Print($"[Workshoppa] Need spare {_dataManager.GetExcelSheet<Item>().GetRow(part).Name.ExtractText()} in your bags to exchange for frames.");
+        }
+        return null;
+    }
+
+    private Dictionary<uint, uint> GetFramePrices()
+    {
+        var prices = new Dictionary<uint, uint>();
+        foreach (var row in _dataManager.GetExcelSheet<SpecialShop>().GetRow(1769994).Item)
+        {
+            var rewards = row.ReceiveItems.Where(x => x.Item.RowId != 0).ToArray();
+            var costs = row.ItemCosts.Where(x => x.ItemCost.RowId != 0).ToArray();
+            if (rewards.Length == 1 && IsSubmersibleFrame(rewards[0].Item.RowId) &&
+                costs.Length == 1 && costs[0].CurrencyCost == 1)
+                prices[rewards[0].Item.RowId] = costs[0].ItemCost.RowId;
+        }
+        return prices;
+    }
+
     private unsafe VendorPurchase? FindExchangePurchase(Dictionary<uint, int> targets)
     {
         var agent = AgentShop.Instance();
@@ -362,7 +415,9 @@ partial class WorkshopPlugin
     private unsafe void UpdatePendingVendorPurchase(VendorShopping shopping, VendorPurchase purchase, AtkUnitBase* addon)
     {
         int gained = RetainerTransfer.CountInInventory(purchase.ItemId) - purchase.Before;
-        if (gained >= purchase.Transactions * purchase.Units)
+        bool paid = purchase.PaymentPart == 0 || (InventoryManager.Instance() is var inventory && inventory != null &&
+            inventory->GetInventoryItemCount(purchase.PaymentPart, false, false, false) == purchase.PartsBefore - 1);
+        if (paid && gained >= purchase.Transactions * purchase.Units)
         {
             shopping.Bought[purchase.ItemId] = shopping.Bought.GetValueOrDefault(purchase.ItemId) +
                                               purchase.Transactions * purchase.Units;
@@ -379,7 +434,8 @@ partial class WorkshopPlugin
         {
             var dialog = GetVisibleInventoryCycleAddon("ShopExchangeItemDialog");
             var agent = AgentShop.Instance();
-            if (dialog == null || !LAddon.IsAddonReady(dialog) || agent == null || agent->DialogAddonId != dialog->Id ||
+            if (dialog == null || !LAddon.IsAddonReady(dialog) || agent == null ||
+                (agent->DialogAddonId != dialog->Id && dialog->ParentId != addon->Id && dialog->HostId != addon->Id) ||
                 agent->SelectedItemIndex != purchase.Row || agent->SelectedItemStackSize != purchase.Transactions ||
                 !StillNeedsVendorPurchase(purchase))
                 return;
@@ -419,6 +475,8 @@ partial class WorkshopPlugin
         else if (reason == null)
             _chatGui.Print($"[Workshoppa] No remaining workshop materials could be bought from {trip.Vendor.Name}.");
         if (reason != null)
+            _pluginLog.Warning($"Vendor {trip.Vendor.NpcId}, item {trip.ItemId}: {reason}");
+        if (reason != null)
             _chatGui.PrintError($"[Workshoppa] {trip.Vendor.Name}. {reason}");
     }
 
@@ -433,6 +491,8 @@ partial class WorkshopPlugin
         public int TalkClicks { get; set; }
         public uint AddonId { get; set; }
         public bool IsExchange { get; set; }
+        public Dictionary<uint, uint>? FramePrices { get; set; }
+        public HashSet<uint> ReportedFrameShortages { get; } = new();
         public bool Closing { get; set; }
         public bool CloseSent { get; set; }
         public long? UiClearAt { get; set; }
@@ -442,6 +502,8 @@ partial class WorkshopPlugin
 
     private sealed record VendorPurchase(int Row, uint ItemId, int Before, int Transactions, int Units)
     {
+        public uint PaymentPart { get; init; }
+        public int PartsBefore { get; init; }
         public bool ConfirmationSent { get; set; }
     }
 }

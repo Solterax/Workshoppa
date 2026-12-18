@@ -461,6 +461,7 @@ partial class WorkshopPlugin
 
     private void FailVendorTravel(string message)
     {
+        _pluginLog.Warning($"Vendor travel for item {_vendorTrip?.ItemId}: {message}");
         try
         {
             EndVendorTrip();
