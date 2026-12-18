@@ -83,6 +83,21 @@ internal sealed class MainWindow : LWindow, IPersistableWindowConfig
 
     public WindowConfig WindowConfig => _configuration.MainWindowConfig;
 
+    public override void PreDraw()
+    {
+        base.PreDraw();
+        if (!ImGui.IsMouseClicked(ImGuiMouseButton.Right))
+            return;
+
+        var window = ImGuiP.FindWindowByName(WindowName);
+        if (window.IsNull || ImGui.GetCurrentContext().HoveredWindow != window)
+            return;
+
+        var title = ImGuiP.TitleBarRect(window);
+        if (ImGuiP.Contains(ref title, ImGui.GetMousePos()))
+            ImGui.SetNextWindowCollapsed(!window.Collapsed);
+    }
+
     public override void DrawContent()
     {
         if (ImGui.BeginMenuBar())
